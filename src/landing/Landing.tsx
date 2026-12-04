@@ -135,12 +135,6 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
 
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-14 lg:grid-cols-[1fr_1.15fr] lg:pt-20">
           <div>
-            <Reveal>
-              <span className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3.5 py-1.5 text-sm font-medium text-ink-dim shadow-sm ring-1 ring-black/5">
-                <span className="lp-blink h-2 w-2 rounded-full bg-accent" />
-                Симулация на евакуация · работи в браузъра
-              </span>
-            </Reveal>
             <Reveal delay={0.1}>
               <h1 className="mt-6 font-display text-5xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
                 Безопасността не трябва да е{' '}
