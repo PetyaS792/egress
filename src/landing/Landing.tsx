@@ -404,7 +404,6 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-5 py-8 text-sm text-ink-dim">
           <img src={egressIcon} alt="" className="h-6 w-auto" />
           <span className="font-display font-bold text-ink">Egress</span>
-          <span>· git-happens · JA Hack 2026</span>
           <div className="flex-1" />
           <a href="#top" className="transition hover:text-ink">Нагоре ↑</a>
           <button type="button" onClick={onOpen} className="font-semibold text-accent transition hover:text-accent-bright">Отвори симулацията →</button>
