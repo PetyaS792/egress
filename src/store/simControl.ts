@@ -14,7 +14,7 @@ export function startSimulation(override?: Partial<Scenario>) {
   let scenario = override
     ? { ...s.scenario, ...override }
     : s.scenario.type === 'earthquake'
-      ? { ...s.scenario, origin: s.scenario.origin ?? defaultOriginCell(s.grid), seed: (Math.random() * 2 ** 31) | 0 }
+      ? { ...s.scenario, seed: (Math.random() * 2 ** 31) | 0 }
       : { ...s.scenario, origin: s.scenario.origin ?? defaultOriginCell(s.grid) };
   const origin = scenario.origin;
   if (origin !== null && (origin < 0 || origin >= s.grid.cells.length || !isWalkable(s.grid.cells[origin]))) {

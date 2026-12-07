@@ -1,14 +1,16 @@
 import { C } from '../sim/types';
-import { forEach4, isWalkable } from '../sim/grid';
+import { forEach4 } from '../sim/grid';
 import type { Hazard } from './types';
 import type { Rng } from '../sim/rng';
 import { exitGoals } from './common';
+import type { EarthquakeScenarioConfig } from '../sim/types';
+import { DEFAULT_EARTHQUAKE_SCENARIO, earthquakeDebrisFactor, estimateEarthquakeIntensity } from '../sim/earthquake';
 
 const DROP_COVER_HOLD = 10; // s
 const AFTERSHOCK_INTERVAL = 12; // s between aftershocks at 1x
 const MAX_AFTERSHOCKS = 12;
 
-export function createEarthquake(speed = 1): Hazard {
+export function createEarthquake(speed = 1, scenario: EarthquakeScenarioConfig = DEFAULT_EARTHQUAKE_SCENARIO): Hazard {
   let level = new Float32Array(0); // debris = 1
   let aux = new Float32Array(0); // rubble around debris = 1
   let origin = 0;
@@ -18,7 +20,10 @@ export function createEarthquake(speed = 1): Hazard {
   let aftershocks = 0;
   let drop: (c: number, size: number) => void = () => {};
   let mark: () => void = () => {};
-  const interval = AFTERSHOCK_INTERVAL / speed;
+  const intensity = estimateEarthquakeIntensity(scenario);
+  const debrisFactor = earthquakeDebrisFactor(intensity);
+  const interval = AFTERSHOCK_INTERVAL / speed / Math.max(0.5, intensity / 6);
+  const maxAftershocks = Math.max(1, Math.min(MAX_AFTERSHOCKS, Math.round(intensity * 1.5)));
 
   return {
     type: 'earthquake',
@@ -26,7 +31,7 @@ export function createEarthquake(speed = 1): Hazard {
     get level() { return level; },
     get aux() { return aux; },
     get origin() { return origin; },
-    init(g, o, r) {
+    init(g, _o, r) {
       rng = r;
       timer = 0;
       aftershocks = 0;
@@ -38,9 +43,8 @@ export function createEarthquake(speed = 1): Hazard {
       spots = [];
       for (let i = 0; i < n; i++) if (open(i)) spots.push(i);
       if (!spots.length) return;
-      origin = o ?? spots[Math.floor(rng() * spots.length)];
-      // Faster quakes drop more debris at once and keep shaking more often (see step).
-      const clumps = Math.max(4, Math.round((spots.length / 250) * speed));
+      origin = spots[Math.floor(rng() * spots.length)];
+      const clumps = Math.max(1, Math.round(Math.max(4, spots.length / 250) * speed * debrisFactor));
       drop = (c: number, size: number) => {
         let cells = [c];
         level[c] = 1;
@@ -56,14 +60,13 @@ export function createEarthquake(speed = 1): Hazard {
           cells = next;
         }
       };
-      if (o !== null && isWalkable(g.cells[o])) drop(o, 3);
       for (let k = 0; k < clumps; k++) drop(spots[Math.floor(rng() * spots.length)], 1 + Math.floor(rng() * 2));
       mark = () => { for (let i = 0; i < n; i++) if (level[i]) forEach4(g, i, (j) => { if (!level[j]) aux[j] = 1; }); };
       mark();
     },
     step(_g, dt, t) {
       // Aftershocks: after the drop-cover-hold phase, new debris keeps falling at random places.
-      if (!spots.length || t < DROP_COVER_HOLD || aftershocks >= MAX_AFTERSHOCKS) return false;
+      if (!spots.length || t < DROP_COVER_HOLD || aftershocks >= maxAftershocks) return false;
       timer += dt;
       if (timer < interval) return false;
       timer = 0;

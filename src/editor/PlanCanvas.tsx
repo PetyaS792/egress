@@ -50,6 +50,8 @@ export default function PlanCanvas() {
   const drag = useRef<{ start: number; last: number; mode: 'brush' | 'rect' | 'line' } | null>(null);
   const preview = useRef<Rect | null>(null);
   const hover = useRef<number | null>(null);
+  const needsRedraw = useRef(true);
+  const requestRedraw = useRef<() => void>(() => {});
   const draggingOrigin = useRef(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -87,7 +89,7 @@ export default function PlanCanvas() {
     return validLocal(k) ? k : null;
   };
 
-  // Redraw every frame: cheap (one image blit + agents) and keeps the live sim smooth.
+  // Keep the live simulation smooth, but draw edit/results views only when their inputs change.
   useEffect(() => {
     const canvas = canvasRef.current!;
     const dpr = window.devicePixelRatio || 1;
@@ -98,34 +100,48 @@ export default function PlanCanvas() {
     const ctx = canvas.getContext('2d')!;
     let raf = 0;
     const loop = () => {
+      raf = 0;
       const s = useProject.getState();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawPlan(ctx, {
-        g: grid,
-        rooms: s.rooms,
-        cs,
-        bg,
-        bgOpacity: s.bgOpacity,
-        sim: s.mode !== 'edit' ? simRef.current : null,
-        hazardOverlay: s.mode === 'run',
-        heat: s.mode === 'results' && s.results ? s.results.heat : null,
-        heatMax: s.results?.heatMax ?? 0,
-        cellOffset: offset,
-        origin: localOrigin(s.scenario.origin),
-        originColor: DISASTERS[s.scenario.type].color,
-        preview: preview.current,
-        hover: hover.current,
-        editing: s.mode === 'edit',
-        stairOverlay: s.mode === 'edit' ? stairOverlay : null,
-        selectedRoom: s.selectedRoom,
-        showRoomNames: s.showRoomNames,
-        showRoomCounts: s.showRoomCounts,
-        centroids,
-      });
-      raf = requestAnimationFrame(loop);
+      if (s.mode === 'run' || needsRedraw.current) {
+        needsRedraw.current = false;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawPlan(ctx, {
+          g: grid,
+          rooms: s.rooms,
+          cs,
+          bg,
+          bgOpacity: s.bgOpacity,
+          sim: s.mode !== 'edit' ? simRef.current : null,
+          hazardOverlay: s.mode === 'run',
+          heat: s.mode === 'results' && s.results ? s.results.heat : null,
+          heatMax: s.results?.heatMax ?? 0,
+          cellOffset: offset,
+          origin: s.scenario.type === 'earthquake' ? null : localOrigin(s.scenario.origin),
+          originColor: DISASTERS[s.scenario.type].color,
+          preview: preview.current,
+          hover: hover.current,
+          editing: s.mode === 'edit',
+          stairOverlay: s.mode === 'edit' ? stairOverlay : null,
+          selectedRoom: s.selectedRoom,
+          showRoomNames: s.showRoomNames,
+          showRoomCounts: s.showRoomCounts,
+          centroids,
+        });
+      }
+      if (s.mode === 'run') raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    const schedule = () => {
+      needsRedraw.current = true;
+      if (!raf) raf = requestAnimationFrame(loop);
+    };
+    requestRedraw.current = schedule;
+    const unsubscribe = useProject.subscribe(schedule);
+    schedule();
+    return () => {
+      unsubscribe();
+      if (raf) cancelAnimationFrame(raf);
+      requestRedraw.current = () => {};
+    };
   }, [grid, cs, bg, centroids, defaultOrigin, offset, stairOverlay]);
 
   // Cell size in on-screen px, derived from the rendered (zoomed) rect - stays correct at any zoom level.
@@ -141,6 +157,7 @@ export default function PlanCanvas() {
   /** Distance in px from the pointer to the hazard-origin marker's center, for drag hit-testing. */
   const originDist = (e: { clientX: number; clientY: number }) => {
     const s = useProject.getState();
+    if (s.scenario.type === 'earthquake') return Infinity;
     const origin = localOrigin(s.scenario.origin);
     if (origin === null) return Infinity;
     const r = canvasRef.current!.getBoundingClientRect();
@@ -204,7 +221,10 @@ export default function PlanCanvas() {
 
   const onMove = (e: React.PointerEvent) => {
     const cell = toCell(e);
-    hover.current = cell;
+    if (hover.current !== cell) {
+      hover.current = cell;
+      requestRedraw.current();
+    }
     if (panDrag.current) {
       const dx = e.clientX - panDrag.current.startX;
       const dy = e.clientY - panDrag.current.startY;
@@ -233,6 +253,7 @@ export default function PlanCanvas() {
       s.bumpGrid();
     } else if (preview.current) {
       preview.current = { ...preview.current, x1: cell % grid.w, y1: (cell / grid.w) | 0 };
+      requestRedraw.current();
     }
     d.last = cell;
   };
@@ -263,6 +284,7 @@ export default function PlanCanvas() {
     drag.current = null;
     const p = preview.current;
     preview.current = null;
+    requestRedraw.current();
     if (!d || d.mode === 'brush' || !p) return;
     const s = useProject.getState();
     if (d.mode === 'line') {
@@ -285,6 +307,12 @@ export default function PlanCanvas() {
   const tool = useProject((s) => s.tool);
   const mode = useProject((s) => s.mode);
   const cursor = mode !== 'edit' ? 'grab' : tool === 'select' ? 'grab' : tool === 'fill' ? 'pointer' : 'cell';
+  const onLeave = () => {
+    if (hover.current !== null) {
+      hover.current = null;
+      requestRedraw.current();
+    }
+  };
 
   return (
     <div ref={wrapRef} className="absolute inset-0 flex items-center justify-center overflow-hidden">
@@ -295,7 +323,7 @@ export default function PlanCanvas() {
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerLeave={() => (hover.current = null)}
+        onPointerLeave={onLeave}
       />
       <div className="pointer-events-none absolute bottom-3 right-3 z-10 flex overflow-hidden rounded-lg bg-surface/95 text-sm text-ink-dim shadow-lg shadow-black/10 ring-1 ring-line backdrop-blur">
         <button type="button" className="pointer-events-auto px-3 py-1.5 hover:bg-black/5 hover:text-ink" onClick={() => setZoom((z) => Math.max(0.5, z / 1.2))}>−</button>

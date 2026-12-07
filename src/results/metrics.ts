@@ -14,11 +14,20 @@ export interface RoomResult {
   evacuated: number;
   /** Time until the last person of the room got out (null if someone did not). */
   time: number | null;
+  exitId: string | null;
+  exitType: ExitRouteType | null;
   exitName: string;
 }
 
-export interface ExitUsage {
+export type ExitRouteType = 'exit' | 'stairs';
+
+export interface ExitReference {
+  id: string;
+  type: ExitRouteType;
   name: string;
+}
+
+export interface ExitUsage extends ExitReference {
   count: number;
   share: number;
 }
@@ -56,12 +65,70 @@ export interface SimResults {
 }
 
 export const STAIRS_EXIT_NAME = 'Стълби (нагоре)';
+export const STAIRS_EXIT_ID = 'stairs';
+
+function exitReference(sim: Simulation, exitId: number): ExitReference | null {
+  if (exitId === -1) return { id: STAIRS_EXIT_ID, type: 'stairs', name: STAIRS_EXIT_NAME };
+  const exit = sim.exits[exitId];
+  if (!exit) return null;
+  const key = exitKey(sim.g, exit);
+  return {
+    id: `exit:${key}`,
+    type: 'exit',
+    name: exitLabel(exit, sim.exitNames[key]?.trim() || `Изход ${exit.name}`),
+  };
+}
 
 export function exitName(sim: Simulation, exitId: number) {
-  if (exitId < 0) return STAIRS_EXIT_NAME;
-  const exit = sim.exits[exitId];
-  if (!exit) return 'Изход ?';
-  return exitLabel(exit, sim.exitNames[exitKey(sim.g, exit)]?.trim() || `Изход ${exit.name}`);
+  return exitReference(sim, exitId)?.name ?? 'Изход ?';
+}
+
+function hashByte(hash: number, byte: number) {
+  return Math.imul(hash ^ (byte & 0xff), 0x01000193) >>> 0;
+}
+
+function hashUint32(hash: number, value: number) {
+  hash = hashByte(hash, value);
+  hash = hashByte(hash, value >>> 8);
+  hash = hashByte(hash, value >>> 16);
+  return hashByte(hash, value >>> 24);
+}
+
+function hashString(hash: number, value: string) {
+  hash = hashUint32(hash, value.length);
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    hash = hashByte(hash, code);
+    hash = hashByte(hash, code >>> 8);
+  }
+  return hash;
+}
+
+function planHash(sim: Simulation) {
+  const { g } = sim;
+  let hash = 0x811c9dc5;
+  hash = hashUint32(hash, g.w);
+  hash = hashUint32(hash, g.h);
+  hash = hashUint32(hash, g.floors ?? 1);
+  hash = hashUint32(hash, g.floorH ?? g.h);
+  hash = hashUint32(hash, g.cells.length);
+  for (const cell of g.cells) hash = hashByte(hash, cell);
+  hash = hashUint32(hash, g.rooms.byteLength);
+  const roomBytes = new Uint8Array(g.rooms.buffer, g.rooms.byteOffset, g.rooms.byteLength);
+  for (const byte of roomBytes) hash = hashByte(hash, byte);
+  hash = hashUint32(hash, g.stairDir.length);
+  for (const direction of g.stairDir) hash = hashByte(hash, direction);
+
+  const rooms = sim.rooms.slice().sort((a, b) => a.id - b.id);
+  hash = hashUint32(hash, rooms.length);
+  for (const room of rooms) {
+    hash = hashUint32(hash, room.id);
+    hash = hashString(hash, room.name);
+    hash = hashUint32(hash, room.children);
+    hash = hashUint32(hash, room.adults);
+    hash = hashUint32(hash, room.reducedMobility);
+  }
+  return `${g.w}x${g.h}:${g.floors ?? 1}:${g.floorH ?? g.h}:${hash.toString(16).padStart(8, '0')}`;
 }
 
 export function computeResults(sim: Simulation, targetTime: number): SimResults {
@@ -71,12 +138,16 @@ export function computeResults(sim: Simulation, targetTime: number): SimResults 
 
   const exitCounts = new Map<number, number>();
   for (const a of evac) exitCounts.set(a.exitId, (exitCounts.get(a.exitId) ?? 0) + 1);
-  const exits: ExitUsage[] = sim.exits.map((e) => ({
-    name: exitName(sim, e.id),
-    count: exitCounts.get(e.id) ?? 0,
-    share: evac.length ? (exitCounts.get(e.id) ?? 0) / evac.length : 0,
-  }));
-  if (exitCounts.has(-1)) exits.push({ name: STAIRS_EXIT_NAME, count: exitCounts.get(-1)!, share: exitCounts.get(-1)! / evac.length });
+  const exits: ExitUsage[] = sim.exits.map((e) => {
+    const ref = exitReference(sim, e.id)!;
+    const count = exitCounts.get(e.id) ?? 0;
+    return { ...ref, count, share: evac.length ? count / evac.length : 0 };
+  });
+  if (exitCounts.has(-1)) {
+    const ref = exitReference(sim, -1)!;
+    const count = exitCounts.get(-1)!;
+    exits.push({ ...ref, count, share: count / evac.length });
+  }
 
   const roomOnFloor = roomFloors(sim.g);
   const rooms: RoomResult[] = sim.rooms
@@ -86,6 +157,7 @@ export function computeResults(sim: Simulation, targetTime: number): SimResults 
       const usage = new Map<number, number>();
       for (const a of re) usage.set(a.exitId, (usage.get(a.exitId) ?? 0) + 1);
       const main = [...usage.entries()].sort((a, b) => b[1] - a[1])[0];
+      const mainRoute = main ? exitReference(sim, main[0]) : null;
       return {
         roomId: room.id,
         name: room.name,
@@ -93,6 +165,8 @@ export function computeResults(sim: Simulation, targetTime: number): SimResults 
         people: ra.length,
         evacuated: re.length,
         time: ra.length && re.length === ra.length ? Math.max(...re.map((a) => a.exitTime)) : null,
+        exitId: mainRoute?.id ?? null,
+        exitType: mainRoute?.type ?? null,
         exitName: main ? exitName(sim, main[0]) : '-',
       };
     })
@@ -124,15 +198,11 @@ export function computeResults(sim: Simulation, targetTime: number): SimResults 
     reduced: agents.filter((a) => a.kind === 'reduced').length,
   };
 
-  const planHash = `${sim.g.w}x${sim.g.h}:${sim.g.floors ?? 1}:${sim.g.floorH ?? sim.g.h}:${Array.from(sim.g.cells).join(',')}:${Array.from(sim.g.rooms).join(',')}:${Array.from(sim.g.stairDir).join(',')}:${sim.rooms
-    .slice()
-    .sort((a, b) => a.id - b.id)
-    .map((r) => `${r.id}:${r.name}:${r.children}:${r.adults}:${r.reducedMobility}`)
-    .join('|')}`;
-  const comparisonKey = makeComparisonKey(planHash, sim.scenario);
+  const planSignature = planHash(sim);
+  const comparisonKey = makeComparisonKey(planSignature, sim.scenario);
   const res: SimResults = {
     disaster: sim.scenario.type,
-    planHash,
+    planHash: planSignature,
     comparisonKey,
     totalTime,
     total: agents.length,

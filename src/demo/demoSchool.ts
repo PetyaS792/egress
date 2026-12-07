@@ -1,6 +1,7 @@
 import { C, type GridData, type Room, type Scenario } from '../sim/types';
 import { createGrid } from '../sim/grid';
 import { ROOM_COLORS } from '../components/labels';
+import { DEFAULT_EARTHQUAKE_SCENARIO } from '../sim/earthquake';
 
 /**
  * Demo school, 50 × 22 m: a long corridor with 12 classrooms (320 children),
@@ -67,5 +68,5 @@ export function buildDemoSchool(): { grid: GridData; rooms: Room[]; scenario: Sc
   // Side exit at the left end of the corridor.
   for (let y = 20; y <= 23; y++) set(0, y, C.EXIT);
 
-  return { grid: g, rooms, scenario: { type: 'fire', origin: 16 * W + 50, seed: 42, spreadSpeed: 1 } };
+  return { grid: g, rooms, scenario: { type: 'fire', origin: 16 * W + 50, seed: 42, spreadSpeed: 1, earthquake: DEFAULT_EARTHQUAKE_SCENARIO } };
 }

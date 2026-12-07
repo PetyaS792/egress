@@ -1,7 +1,6 @@
 import { C } from '../sim/types';
 import { isWalkable } from '../sim/grid';
 import { cellFloor, floorCount } from '../sim/floors';
-import type { Portals } from '../sim/floors';
 import type { Rng } from '../sim/rng';
 import type { Goal } from '../sim/flowField';
 import type { Hazard } from './types';

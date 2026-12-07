@@ -34,6 +34,23 @@ export interface GridData {
   floorH?: number;
 }
 
+export interface EarthquakeCoordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export type EarthquakePresetId = 'near' | 'regional' | 'distant';
+
+export interface EarthquakeScenarioConfig {
+  mode: 'preset' | 'custom';
+  presetId: EarthquakePresetId;
+  magnitude: number;
+  depthKm: number;
+  distanceKm: number;
+  buildingLocation: EarthquakeCoordinates | null;
+  epicenterLocation: EarthquakeCoordinates | null;
+}
+
 export type DisasterType = 'fire' | 'earthquake' | 'flood' | 'gas';
 
 export interface Scenario {
@@ -43,6 +60,7 @@ export interface Scenario {
   seed: number;
   /** Multiplier on how fast the hazard spreads (0.5 slow, 1 normal, 2 fast). For earthquake it scales the amount of debris and the aftershock rate. */
   spreadSpeed: number;
+  earthquake: EarthquakeScenarioConfig;
 }
 
 export type AgentKind = 'child' | 'adult' | 'reduced';

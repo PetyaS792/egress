@@ -31,7 +31,7 @@ export default function MonteCarloPanel() {
     const stranded = stairIssues(grid).find((issue) => peoplePerFloor.slice(issue.floor).some((n) => n > 0));
     if (stranded) return setError(stranded.text);
     setError(null);
-    startMonteCarlo(count, randomOrigin);
+    startMonteCarlo(count, scenario.type === 'earthquake' ? false : randomOrigin);
   };
 
   const st = mc.stats;
@@ -79,10 +79,12 @@ export default function MonteCarloPanel() {
               ))}
             </div>
           </div>
-          <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={randomOrigin} onChange={(e) => setRandomOrigin(e.target.checked)} className="accent-accent" />
-            Случайна начална точка на бедствието
-          </label>
+          {scenario.type !== 'earthquake' && (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={randomOrigin} onChange={(e) => setRandomOrigin(e.target.checked)} className="accent-accent" />
+              Случайна начална точка на бедствието
+            </label>
+          )}
           {(error ?? mc.error) && <p className="mt-2 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600">{error ?? mc.error}</p>}
           <Btn onClick={run} className="mt-3 w-full py-2">{st ? 'Пусни отново' : `Пусни ${count} пъти`}</Btn>
         </>

@@ -1,0 +1,21 @@
+# Keep Git-generated source archives free of local configuration and artifacts.
+.env export-ignore
+.env.* export-ignore
+/.env.example !export-ignore
+/api/.env export-ignore
+/api/.env.* export-ignore
+/api/.env.example !export-ignore
+*.log export-ignore
+*.log.* export-ignore
+*.tsbuildinfo export-ignore
+.DS_Store export-ignore
+Thumbs.db export-ignore
+/node_modules/** export-ignore
+/dist/** export-ignore
+/build/** export-ignore
+/coverage/** export-ignore
+/api/data/** export-ignore
+/.tmp/** export-ignore
+/tmp/** export-ignore
+/Microsoft/** export-ignore
+/.claude/launch.json export-ignore

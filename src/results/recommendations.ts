@@ -40,7 +40,7 @@ export function buildRecommendations(sim: Simulation, r: SimResults, targetTime:
     const anchor = roomAnchor(sim.g, roomId);
     return anchor >= 0 && cellFloor(sim.g, anchor) > 0 ? undefined : unique(planNewExit(sim.g, anchor, `Добави изход край стая ${roomName}`, danger));
   };
-  const realExits = r.exits.filter((e) => e.name.startsWith('Изход'));
+  const realExits = r.exits.filter((e) => e.type === 'exit');
 
   // 1. People who did not get out.
   if (r.trapped > 0) {
@@ -66,7 +66,7 @@ export function buildRecommendations(sim: Simulation, r: SimResults, targetTime:
     const top = sorted[0];
     const least = sorted[sorted.length - 1];
     const slowest = r.rooms
-      .filter((x) => x.exitName === top.name && x.time !== null)
+      .filter((x) => x.exitType === 'exit' && x.exitId === top.id && x.time !== null)
       .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
       .slice(0, 3);
     const slowRooms = slowest.map((x) => x.name);

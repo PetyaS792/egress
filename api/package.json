@@ -8,9 +8,12 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "dev": "node dev.mjs"
+    "dev": "node dev.mjs",
+    "test": "node --test"
   },
   "dependencies": {
-    "evacsim": "file:.."
+    "@upstash/redis": "^1.41.1",
+    "better-sqlite3": "^13.2.0",
+    "pg": "^8.23.1"
   }
 }

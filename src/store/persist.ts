@@ -1,5 +1,7 @@
 import type { GridData, Room, Scenario } from '../sim/types';
 import { FLOOR_GAP, MAX_FLOORS } from '../sim/floors';
+import { DEFAULT_EARTHQUAKE_SCENARIO } from '../sim/earthquake';
+import type { EarthquakeCoordinates, EarthquakeScenarioConfig } from '../sim/types';
 
 const KEY = 'evacsim.project.v1';
 const BROKEN_KEY = 'evacsim.project.v1.broken';
@@ -58,7 +60,45 @@ const MAX_CELLS = 3_000_000;
 const FALLBACK_ROOM_COLOR = '#bfdbfe';
 
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+const isFiniteInRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const bad = (why: string) => new Error(`Невалиден файл на проект (${why})`);
+
+function parseEarthquakeCoordinates(value: unknown): EarthquakeCoordinates | null {
+  if (value === null || value === undefined) return null;
+  if (
+    !isRecord(value) ||
+    !isFiniteInRange(value.latitude, -90, 90) ||
+    !isFiniteInRange(value.longitude, -180, 180)
+  ) {
+    throw bad('координати на земетресението');
+  }
+  return { latitude: value.latitude, longitude: value.longitude };
+}
+
+function parseEarthquakeScenario(value: unknown): EarthquakeScenarioConfig {
+  if (value === undefined) return { ...DEFAULT_EARTHQUAKE_SCENARIO };
+  if (!isRecord(value)) throw bad('сценарий за земетресение');
+  const mode = value.mode ?? DEFAULT_EARTHQUAKE_SCENARIO.mode;
+  const presetId = value.presetId ?? DEFAULT_EARTHQUAKE_SCENARIO.presetId;
+  const magnitude = value.magnitude ?? DEFAULT_EARTHQUAKE_SCENARIO.magnitude;
+  const depthKm = value.depthKm ?? DEFAULT_EARTHQUAKE_SCENARIO.depthKm;
+  const distanceKm = value.distanceKm ?? DEFAULT_EARTHQUAKE_SCENARIO.distanceKm;
+  if (mode !== 'preset' && mode !== 'custom') throw bad('режим на сценария за земетресение');
+  if (presetId !== 'near' && presetId !== 'regional' && presetId !== 'distant') throw bad('готов сценарий за земетресение');
+  if (!isFiniteInRange(magnitude, 3, 9.5) || !isFiniteInRange(depthKm, 0, 700) || !isFiniteInRange(distanceKm, 0.1, 20000)) {
+    throw bad('параметри на земетресението');
+  }
+  return {
+    mode,
+    presetId,
+    magnitude,
+    depthKm,
+    distanceKm,
+    buildingLocation: parseEarthquakeCoordinates(value.buildingLocation),
+    epicenterLocation: parseEarthquakeCoordinates(value.epicenterLocation),
+  };
+}
 
 /** Reads a project file and refuses anything that could break the editor or the simulation later. */
 export function deserialize(f: ProjectFile): ProjectData {
@@ -123,6 +163,7 @@ export function deserialize(f: ProjectFile): ProjectData {
       origin: isInt(sc.origin, 0, n - 1) ? sc.origin : null,
       seed: typeof sc.seed === 'number' && Number.isFinite(sc.seed) ? sc.seed : 42,
       spreadSpeed: typeof sc.spreadSpeed === 'number' && Number.isFinite(sc.spreadSpeed) ? Math.min(2, Math.max(0.5, sc.spreadSpeed)) : 1,
+      earthquake: parseEarthquakeScenario(sc.earthquake),
     };
   }
   const targetTime = typeof f.targetTime === 'number' && Number.isFinite(f.targetTime) && f.targetTime >= 10 && f.targetTime <= 36000 ? f.targetTime : undefined;

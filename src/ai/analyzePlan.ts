@@ -44,6 +44,7 @@ export async function analyzePlan(background: string, signal?: AbortSignal, floo
     res = await fetch(`${API_URL}/analyze-plan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ image, floor }),
       signal,
     });

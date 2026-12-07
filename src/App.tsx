@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useProject } from './store/useProject';
 import { finishSimulation, simRef } from './store/simControl';
 import { DT } from './sim/engine';
@@ -9,8 +9,10 @@ import RunPanel from './components/RunPanel';
 import ResultsPanel from './results/ResultsPanel';
 import ViewToolbar from './components/ViewToolbar';
 import PlanCanvas from './editor/PlanCanvas';
-import Building3D from './viz3d/Building3D';
 import ErrorBoundary, { ViewCrash } from './components/ErrorBoundary';
+import type { AuthUser } from './auth/api';
+
+const Building3D = lazy(() => import('./viz3d/Building3D'));
 
 /** Drives the simulation with a fixed time step while in run mode. */
 function useSimLoop() {
@@ -49,7 +51,7 @@ function useSimLoop() {
   }, [mode, simId]);
 }
 
-export default function App() {
+export default function App({ user, onLogout }: { user: AuthUser; onLogout: () => Promise<void> }) {
   const mode = useProject((s) => s.mode);
   const view = useProject((s) => s.view);
   useSimLoop();
@@ -67,7 +69,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen flex-col bg-base text-ink">
-      <Header />
+      <Header user={user} onLogout={onLogout} />
       <div className="flex min-h-0 flex-1">
         <aside className={`${mode === 'results' ? 'w-96' : 'w-[22rem]'} shrink-0 overflow-y-auto border-r border-line bg-surface`}>
           {mode === 'edit' ? <EditPanel /> : mode === 'run' ? <RunPanel /> : <ResultsPanel />}
@@ -78,7 +80,9 @@ export default function App() {
             <PlanCanvas />
           ) : (
             <ErrorBoundary resetKey={view} fallback={() => <ViewCrash />}>
-              <Building3D />
+              <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-sm text-ink-dim" role="status">Зареждаме 3D визуализация…</div>}>
+                <Building3D />
+              </Suspense>
             </ErrorBoundary>
           )}
         </main>

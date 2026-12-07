@@ -4,6 +4,7 @@ import { createGrid } from '../sim/grid';
 import { MAX_FLOORS, appendFloor, alignFloorWithBelow, cellFloor, floorAlignmentDelta, floorCount, floorOffset, removeFloor as removeFloorFrom, shiftFloor } from '../sim/floors';
 import type { SimResults } from '../results/metrics';
 import { buildDemoSchool } from '../demo/demoSchool';
+import { DEFAULT_EARTHQUAKE_SCENARIO } from '../sim/earthquake';
 import type { Layout } from '../viz3d/coords';
 import { ROOM_COLORS } from '../components/labels';
 import { loadLocalResult, saveLocal, type ProjectData } from './persist';
@@ -18,6 +19,7 @@ interface Snapshot {
   stairDir: Uint8Array;
   rooms: Room[];
   scenario: Scenario;
+  exitNames: Record<string, string>;
 }
 
 function moveExitNames(names: Record<string, string>, floor: number, dx: number, dy: number) {
@@ -137,7 +139,7 @@ export const useProject = create<ProjectState>()((set, get) => ({
   brushMode: 'rect',
   selectedRoom: null,
 
-  scenario: initial.scenario ?? { type: 'fire', origin: null, seed: 42, spreadSpeed: 1 },
+  scenario: initial.scenario ?? { type: 'fire', origin: null, seed: 42, spreadSpeed: 1, earthquake: DEFAULT_EARTHQUAKE_SCENARIO },
   targetTime: initial.targetTime ?? 180,
 
   mode: 'edit',
@@ -159,7 +161,7 @@ export const useProject = create<ProjectState>()((set, get) => ({
   set: (p) => set(p),
   bumpGrid: () => set((s) => ({ gridVersion: s.gridVersion + 1 })),
   pushUndo: () => {
-    const { grid, rooms, undoStack } = get();
+    const { grid, rooms, scenario, exitNames, undoStack } = get();
     set({
       undoStack: [
         ...undoStack.slice(-30),
@@ -168,7 +170,8 @@ export const useProject = create<ProjectState>()((set, get) => ({
           roomIds: grid.rooms.slice(),
           stairDir: grid.stairDir.slice(),
           rooms: rooms.map((r) => ({ ...r })),
-          scenario: { ...get().scenario },
+          scenario: { ...scenario },
+          exitNames: { ...exitNames },
         },
       ],
     });
@@ -183,6 +186,7 @@ export const useProject = create<ProjectState>()((set, get) => ({
     set((s) => ({
       rooms: snap.rooms,
       scenario: snap.scenario,
+      exitNames: snap.exitNames,
       undoStack: undoStack.slice(0, -1),
       gridVersion: s.gridVersion + 1,
       results: null,

@@ -4,20 +4,20 @@ Egress is a browser-based evacuation simulator for schools and other buildings. 
 
 The project is designed to answer a practical question that ordinary drills do not: how long does evacuation actually take, where do the bottlenecks form, and what should be changed to improve safety. Every run produces a total evacuation time, congestion hotspots, exit load, room-by-room details, and plain-language recommendations.
 
-No backend is required for the core app: the simulation, analysis, and persistence all run in the browser. AI plan reading is optional and uses the small `api/` service to keep provider keys off the client.
-
-For the deeper technical write-up, see [Documentation.md](./Documentation.md) and the Bulgarian version [Documentation.bg.md](./Documentation.bg.md).
+The simulation runs in the browser. User accounts and AI plan reading use the `api/` service; local accounts use a persistent SQLite file, while production accounts and sessions use PostgreSQL.
 
 ## What this project includes
 
 - 2D floor-plan editor with drawing tools, room population, stairs, exits, and automatic room detection workflows
 - user-defined exit names, shown consistently in simulation results and exported reports
 - multi-floor editor with automatic floor alignment when possible, a direct 2D stair-correction action when movement cannot improve the match, a lower-floor stair overlay, partial-link warnings, and undo that also restores the hazard origin
-- scenario setup for multiple disaster types with distinct mechanics
+- scenario setup for multiple disaster types with distinct mechanics; earthquakes include distance presets and custom magnitude/depth with map-selected building and epicenter
+- earthquake intensity is an approximate training index, not an official seismic forecast or structural safety assessment; address lookup and map tiles use OpenStreetMap services
 - live evacuation simulation in 2D and 3D
 - results dashboard with total time, heatmap, room breakdown, recommendations, and comparisons only for identical plans and simulation inputs
 - Monte Carlo analysis for running many simulations with different seeds
 - optional AI-assisted plan interpretation via the `api/` service
+- email/password accounts with persistent, HttpOnly cookie sessions and a user profile
 - project import/export as JSON and local autosave with automatic plan-image optimization
 
 ## Quick start
@@ -29,7 +29,13 @@ npm install
 npm run dev
 ```
 
-Then open the local Vite URL in the browser. The first run loads a demo school with a preconfigured building layout and population.
+In a second terminal, start the API:
+
+```bash
+npm run api
+```
+
+Then open the local Vite URL in the browser. Local registration and login use a persistent SQLite database created automatically; no credentials or `.env` file are needed. The first run loads a demo school with a preconfigured building layout and population.
 
 Production build:
 
@@ -49,7 +55,7 @@ cp api/.env.example api/.env
 Set either provider in `api/.env`:
 
 - Anthropic: set `ANTHROPIC_API_KEY`.
-- Gemini: set `GEMINI_API_KEY` (or set `AI_PROVIDER=gemini` explicitly). The default model is `gemini-3.8-flash`; override it with `GEMINI_MODEL` if needed.
+- Gemini: set `GEMINI_API_KEY` (or set `AI_PROVIDER=gemini` explicitly). The default model is `gemini-3.5-flash-lite`; override it with `GEMINI_MODEL` if needed.
 
 The key stays on the API server; do not put it in frontend code or in a `VITE_*` variable, because Vite embeds those values in the browser bundle. `api/.env` is ignored by Git. For deployment, configure the key as a secret on the `api` service instead of committing it.
 
@@ -65,34 +71,27 @@ npm run api
 
 Open the frontend at the localhost origin allowed by `api/.env` (normally `http://localhost:5173`). Restart `npm run api` after changing the key or model. Provider quota or temporary availability errors (HTTP 429/503) must be resolved at the provider or retried later; restarting does not increase quota.
 
+## Authentication
+
+Local development works without external database credentials: the API stores users and sessions in `api/data/egress.sqlite`, which persists across API restarts and is ignored by Git. Run `npm run dev` and `npm run api` in separate terminals.
+
+For production, use PostgreSQL 13+ and set `DATABASE_URL` and `AUTH_ALLOWED_ORIGINS` as API service environment variables. The API creates its tables automatically. If the frontend and API are deployed separately, set the frontend's `VITE_API_URL` to the API's HTTPS origin. Vercel deployments also need `DATABASE_URL`; local SQLite is intentionally disabled in production because serverless filesystems are not persistent. Never expose `DATABASE_URL` as a `VITE_*` variable, and use TLS for PostgreSQL connections when required by the database provider.
+
+Passwords are hashed with scrypt. Session tokens are random, stored only as SHA-256 hashes in the database, and sent in `HttpOnly`, `SameSite=Lax` cookies (`Secure` in production). The simulator and AI analysis endpoint require a valid session; the landing page and health check remain public. The app does not store authentication tokens in browser storage.
+
 ## Project structure
 
 ```text
-src/            React app and browser-side simulation logic
-api/            optional AI backend service
-public/         static assets
-Documentation.md         full architecture and product documentation
-Documentation.bg.md      Bulgarian version of Documentation.md
-documentationFinal.md    comprehensive Bulgarian project documentation (final)
-PROJECT.md               project context and planning notes
-STATUS.md                project status and feature checklist
-README.md                project overview and onboarding
-AGENTS.md                deployment instructions for this repo
+src/        React app and browser-side simulation logic
+api/        authentication API and optional AI backend
+public/     static assets
+README.md   project overview and onboarding
+vercel.json deployment and serverless route configuration
 ```
 
 ## Deployment
 
-This repository is configured for deployment on the self-hosted Kuso platform used by the project team. The main service should be named `git-happens`, and the API service is exposed as `git-happens-api.junioraccelerator.org`.
-
-The repo-level deployment details, including the required commands and environment variables, are documented in [AGENTS.md](./AGENTS.md).
-
-## Documentation index
-
-- [Documentation.md](./Documentation.md) — full architecture and product documentation
-- [Documentation.bg.md](./Documentation.bg.md) — Bulgarian version
-- [documentationFinal.md](./documentationFinal.md) — comprehensive Bulgarian project documentation (final)
-- [STATUS.md](./STATUS.md) — project status and feature checklist
-- [PROJECT.md](./PROJECT.md) — project context and planning notes
+The repository includes Vercel routing and build configuration in `vercel.json`. Configure production database, origin, and AI credentials as server-side environment variables as described above; never expose them through frontend `VITE_*` variables.
 
 ## Stack
 

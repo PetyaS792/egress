@@ -1,18 +1,10 @@
-// Tiny proxy between the browser and the Anthropic API. It keeps the API key on the server
-// and turns an uploaded plan image into structured geometry. No dependencies.
+// API server for authentication and optional server-side AI plan analysis.
 import http from 'node:http';
-import { SYSTEM_PROMPT, TOOL } from './prompt.mjs';
+import { analyzePlanWithAI, getAIConfig } from './ai-provider.mjs';
+import { applyAuthCors, handleAuth, requireAuthenticatedUser } from './auth-core.mjs';
 
 const PORT = Number(process.env.PORT) || 8787;
-// Which AI answers: 'anthropic' (default) or 'gemini' (free key from aistudio.google.com/app/apikey).
-// If only GEMINI_API_KEY is set, Gemini is chosen automatically.
-const PROVIDER = (process.env.AI_PROVIDER || (process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY ? 'gemini' : 'anthropic')).toLowerCase();
-const API_KEY = PROVIDER === 'gemini' ? process.env.GEMINI_API_KEY : process.env.ANTHROPIC_API_KEY;
-const MODEL = PROVIDER === 'gemini' ? process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite' : process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
-const ALLOWED = (process.env.ALLOWED_ORIGINS ||
-  'http://localhost:5173,http://localhost:4173,http://localhost:8080,https://git-happens.junioraccelerator.org')
-  .split(',').map((s) => s.trim()).filter(Boolean);
-
+const { provider: PROVIDER, apiKey: API_KEY, model: MODEL } = getAIConfig();
 const MAX_BODY = 9 * 1024 * 1024;       // request body, bytes
 const MAX_IMAGE_B64 = 6_500_000;        // Anthropic accepts images up to 5 MB (~6.7M base64 chars)
 const RATE_LIMIT = 8;                   // analyses per minute per client
@@ -58,17 +50,6 @@ function reserveDaily(ip) {
   return null;
 }
 
-function cors(req, res) {
-  const origin = req.headers.origin;
-  if (origin && (ALLOWED.includes('*') || ALLOWED.includes(origin))) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Max-Age', '86400');
-}
-
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));
@@ -88,59 +69,6 @@ function readBody(req) {
   });
 }
 
-/** Gemini variant: same prompt and schema, answered as plain JSON (the front end validates and repairs it anyway). */
-async function analyzeGemini(mime, b64, floor) {
-  const system = SYSTEM_PROMPT.replace(
-    'Always call submit_floor_plan exactly once.',
-    'Answer with ONE JSON object only - no markdown, no commentary - that follows this JSON Schema exactly:\n' + JSON.stringify(TOOL.input_schema),
-  );
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': API_KEY },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: mime, data: b64 } },
-          { text: `This is the plan of floor index ${floor} (0 = ground floor). Extract the geometry of that floor and return the JSON object.` },
-        ],
-      }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-        maxOutputTokens: 16000,
-        thinkingConfig: { thinkingLevel: process.env.GEMINI_THINKING_LEVEL || 'low' },
-      },
-    }),
-    signal: AbortSignal.timeout(110_000),
-  });
-
-  if (!r.ok) {
-    const txt = (await r.text()).slice(0, 500);
-    console.error('Gemini API error', r.status, txt);
-    const msg = r.status === 401 || r.status === 403 || (r.status === 400 && /API key/i.test(txt))
-      ? 'AI услугата не е настроена правилно (ключ).'
-      : r.status === 429 || r.status === 503
-        ? 'AI услугата е претоварена или безплатната квота е изчерпана, опитай след малко.'
-        : r.status === 404
-          ? 'Gemini моделът не е наличен за този API ключ. Провери стойността на GEMINI_MODEL.'
-          : 'AI услугата върна грешка.';
-    throw Object.assign(new Error(msg), { status: 502 });
-  }
-  const data = await r.json();
-  const cand = data.candidates?.[0];
-  if (cand?.finishReason === 'MAX_TOKENS') throw Object.assign(new Error('Планът е твърде сложен за автоматично разчитане.'), { status: 422 });
-  const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
-  let plan;
-  try {
-    plan = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-  } catch {
-    throw Object.assign(new Error('AI не върна резултат за този план.'), { status: 502 });
-  }
-  return { plan, model: data.modelVersion || MODEL };
-}
-
 async function analyze(image, floor, ip) {
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image || '');
   if (!m) throw Object.assign(new Error('Невалидно изображение.'), { status: 400 });
@@ -151,51 +79,30 @@ async function analyze(image, floor, ip) {
       new Error(over === 'total' ? 'Дневният лимит на AI услугата е изчерпан - опитай утре или начертай плана ръчно.' : 'Дневният лимит за този адрес е изчерпан - опитай утре или начертай плана ръчно.'),
       { status: 429 },
     );
-  if (PROVIDER === 'gemini') return analyzeGemini(m[1], m[2], floor);
-
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 10000,
-      system: SYSTEM_PROMPT,
-      tools: [TOOL],
-      tool_choice: { type: 'tool', name: TOOL.name },
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } },
-          { type: 'text', text: `This is the plan of floor index ${floor} (0 = ground floor). Extract the geometry of that floor and call submit_floor_plan.` },
-        ],
-      }],
-    }),
-    signal: AbortSignal.timeout(110_000),
+  return analyzePlanWithAI({
+    provider: PROVIDER,
+    apiKey: API_KEY,
+    model: MODEL,
+    mime: m[1],
+    b64: m[2],
+    floor,
   });
-
-  if (!r.ok) {
-    console.error('Anthropic API error', r.status, (await r.text()).slice(0, 500));
-    const msg = r.status === 401 || r.status === 403
-      ? 'AI услугата не е настроена правилно (ключ).'
-      : r.status === 429 || r.status === 529
-        ? 'AI услугата е претоварена, опитай след малко.'
-        : 'AI услугата върна грешка.';
-    throw Object.assign(new Error(msg), { status: 502 });
-  }
-  const data = await r.json();
-  if (data.stop_reason === 'max_tokens') throw Object.assign(new Error('Планът е твърде сложен за автоматично разчитане.'), { status: 422 });
-  const call = (data.content || []).find((b) => b.type === 'tool_use' && b.name === TOOL.name);
-  if (!call) throw Object.assign(new Error('AI не върна резултат за този план.'), { status: 502 });
-  return { plan: call.input, model: data.model };
 }
 
 http.createServer(async (req, res) => {
-  cors(req, res);
   const path = (req.url || '').split('?')[0];
+  const authAction = /^\/auth\/(register|login|me|logout)$/.exec(path)?.[1];
+  if (authAction) {
+    return handleAuth(authAction, req, res);
+  }
+
+  applyAuthCors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (req.method === 'GET' && (path === '/' || path === '/health')) return send(res, 200, { ok: true, ai: !!API_KEY });
 
   if (req.method === 'POST' && path === '/analyze-plan') {
+    const user = await requireAuthenticatedUser(req, res);
+    if (!user) return;
     if (!API_KEY) return send(res, 503, { error: `AI услугата не е настроена (липсва ${PROVIDER === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY'}).` });
     const ip = clientIp(req);
     if (rateLimited(ip)) return send(res, 429, { error: 'Твърде много заявки - изчакай минута.' });

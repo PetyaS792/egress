@@ -1,15 +1,18 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { buildDemoSchool } from '../demo/demoSchool';
 import { deserialize, serialize } from '../store/persist';
 import { simRef } from '../store/simControl';
 import { Btn } from './ui';
 import egressIcon from '../assets/egress-icon.png';
+import type { AuthUser } from '../auth/api';
 
-export default function Header() {
+export default function Header({ user, onLogout }: { user: AuthUser; onLogout: () => Promise<void> }) {
   const mode = useProject((s) => s.mode);
   const fileRef = useRef<HTMLInputElement>(null);
   const busy = mode === 'run';
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
   const loadDemo = () => {
     if (!confirm('Да заредя демо сградата? Текущият проект ще бъде заменен.')) return;
@@ -43,6 +46,16 @@ export default function Header() {
       alert(`Файлът не може да бъде зареден.${e instanceof Error ? ` ${e.message}` : ''}`);
     }
   };
+  const signOut = async () => {
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await onLogout();
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : 'Излизането не бе успешно.');
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <header className="relative flex h-14 shrink-0 items-center gap-3 bg-surface px-4 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-gradient-to-r after:from-transparent after:via-plum after:to-transparent">
@@ -56,6 +69,15 @@ export default function Header() {
       <Btn variant="ghost" onClick={exportJson} disabled={busy}>Експорт</Btn>
       <Btn variant="ghost" onClick={() => fileRef.current?.click()} disabled={busy}>Импорт</Btn>
       <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+      <div className="ml-1 hidden items-center gap-2 border-l border-line pl-3 md:flex" title={user.email}>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-sm font-bold text-accent">{user.name.trim().charAt(0).toLocaleUpperCase()}</span>
+        <span className="flex max-w-36 flex-col">
+          <span className="truncate text-sm font-semibold text-ink">{user.name}</span>
+          <span className="truncate text-xs text-ink-dim">{user.email}</span>
+        </span>
+      </div>
+      <Btn variant="ghost" onClick={signOut} disabled={loggingOut}>{loggingOut ? 'Излизане…' : 'Изход'}</Btn>
+      {logoutError && <span role="alert" className="max-w-40 text-xs text-red-700">{logoutError}</span>}
     </header>
   );
 }

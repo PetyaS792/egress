@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useProject } from '../store/useProject';
 import { startSimulation } from '../store/simControl';
 import { C, CELL_SIZE, type DisasterType } from '../sim/types';
@@ -10,9 +11,36 @@ import { Btn, NumberField, Section } from './ui';
 import MonteCarloPanel from './MonteCarloPanel';
 import { generateFromPlan, type AiPlanResult } from '../ai/applyPlan';
 import { downloadLocalCopy, preparePlanImage } from '../store/persist';
+import EarthquakeScenarioPanel from './EarthquakeScenarioPanel';
 
 export default function EditPanel() {
-  const s = useProject();
+  const s = useProject(
+    useShallow((state) => ({
+      grid: state.grid,
+      gridVersion: state.gridVersion,
+      rooms: state.rooms,
+      exitNames: state.exitNames,
+      backgrounds: state.backgrounds,
+      activeFloor: state.activeFloor,
+      scenario: state.scenario,
+      selectedRoom: state.selectedRoom,
+      bgOpacity: state.bgOpacity,
+      saveWarning: state.saveWarning,
+      loadWarning: state.loadWarning,
+      showRoomNames: state.showRoomNames,
+      showRoomCounts: state.showRoomCounts,
+      targetTime: state.targetTime,
+      set: state.set,
+      setBackground: state.setBackground,
+      addFloor: state.addFloor,
+      shiftFloor: state.shiftFloor,
+      alignFloor: state.alignFloor,
+      removeFloor: state.removeFloor,
+      setExitName: state.setExitName,
+      updateRoom: state.updateRoom,
+      deleteRoom: state.deleteRoom,
+    })),
+  );
   const [widthM, setWidthM] = useState(40);
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -20,15 +48,16 @@ export default function EditPanel() {
   const aiAbort = useRef<AbortController | null>(null);
   const floors = floorCount(s.grid);
   const floor = Math.min(s.activeFloor, floors - 1);
-  const originLocal = defaultOriginCell(floorView(s.grid, floor));
+  const floorGrid = useMemo(() => floorView(s.grid, floor), [s.grid, s.gridVersion, floor]);
+  const originLocal = useMemo(() => defaultOriginCell(floorGrid), [floorGrid]);
   const originCellOnFloor = floorOffset(s.grid, floor) + originLocal;
   const canPlaceOriginOnFloor = isWalkable(s.grid.cells[originCellOnFloor]);
   const originAlreadyOnFloor = s.scenario.origin !== null && s.scenario.origin >= 0 && s.scenario.origin < s.grid.cells.length && isWalkable(s.grid.cells[s.scenario.origin]) && cellFloor(s.grid, s.scenario.origin) === floor;
-  const shiftBounds = floorShiftBounds(s.grid, floor);
-  const alignmentDelta = floorAlignmentDelta(s.grid, floor);
+  const shiftBounds = useMemo(() => floorShiftBounds(s.grid, floor), [s.grid, s.gridVersion, floor]);
+  const alignmentDelta = useMemo(() => floorAlignmentDelta(s.grid, floor), [s.grid, s.gridVersion, floor]);
   const background = s.backgrounds[floor] ?? null;
   /** Nothing drawn yet on the floor being edited. */
-  const gridEmpty = useMemo(() => floorView(s.grid, floor).cells.every((c) => c === C.VOID), [s.grid, s.gridVersion, floor]);
+  const gridEmpty = useMemo(() => floorGrid.cells.every((c) => c === C.VOID), [floorGrid]);
   const room = s.rooms.find((r) => r.id === s.selectedRoom) ?? null;
   const people = (r: { children: number; adults: number; reducedMobility: number }) => r.children + r.adults + r.reducedMobility;
   const totalPeople = s.rooms.reduce((n, r) => n + people(r), 0);
@@ -40,6 +69,18 @@ export default function EditPanel() {
   }, [s.rooms, roomOnFloor, floors]);
   const issues = useMemo(() => stairIssues(s.grid), [s.grid, s.gridVersion]);
   const exits = useMemo(() => labelExits(s.grid).exits, [s.grid, s.gridVersion]);
+  const upperExits = useMemo(() => upperExitFloors(s.grid), [s.grid, s.gridVersion]);
+  const issueDetails = useMemo(
+    () =>
+      issues.map((issue) => ({
+        issue,
+        alignment: floorAlignment(s.grid, issue.floor),
+        hasStairsOnBothFloors:
+          floorView(s.grid, issue.floor - 1).cells.includes(C.STAIRS) &&
+          floorView(s.grid, issue.floor).cells.includes(C.STAIRS),
+      })),
+    [s.grid, s.gridVersion, issues],
+  );
 
   const onFile = async (f: File) => {
     setUploadError(null);
@@ -217,11 +258,8 @@ export default function EditPanel() {
             </>
           )}
         </div>
-        {issues.map((i) => {
-          const alignment = floorAlignment(s.grid, i.floor);
+        {issueDetails.map(({ issue: i, alignment, hasStairsOnBothFloors }) => {
           const canAlign = alignment && (alignment.dx !== 0 || alignment.dy !== 0);
-          const hasStairsOnBothFloors = floorView(s.grid, i.floor - 1).cells.includes(C.STAIRS)
-            && floorView(s.grid, i.floor).cells.includes(C.STAIRS);
           return (
             <div key={i.text} className="mt-2 rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
               <p>{i.text}</p>
@@ -262,9 +300,9 @@ export default function EditPanel() {
             ? 'Чертаеш етажа, избран горе (или от лентата над плана). Хората слизат по стълбите, които са точно едно над друго; изходите се рисуват на партера.'
             : 'Сградата е на един етаж. Добави етаж, за да чертаеш или качваш план за всеки етаж отделно.'}
         </p>
-        {upperExitFloors(s.grid).length > 0 && (
+        {upperExits.length > 0 && (
           <p className="mt-2 rounded-md bg-sky-500/10 px-3 py-2 text-sm text-sky-700">
-            Има изход на {upperExitFloors(s.grid).map((f) => floorName(f)).join(', ')}. Той се счита за външна аварийна стълба: хората го ползват директно и излизат веднага. Остави го само ако такава наистина има.
+            Има изход на {upperExits.map((f) => floorName(f)).join(', ')}. Той се счита за външна аварийна стълба: хората го ползват директно и излизат веднага. Остави го само ако такава наистина има.
           </p>
         )}
         <details className="mt-3 rounded-lg bg-raised px-3 py-2 text-sm text-ink-dim">
@@ -368,21 +406,30 @@ export default function EditPanel() {
           ))}
         </div>
         <p className="mt-2 text-sm text-ink-dim">{DISASTERS[s.scenario.type].desc}</p>
-        <p className="mt-2 text-sm text-ink-dim">
-          Влачи цветната точка на плана, за да зададеш откъде започва.
-          {floors > 1 && ' Бедствието засяга етажа, на който започва (точката се влачи по избрания етаж).'}
-        </p>
-        {floors > 1 && (
-          <div className="mt-3">
-            <Btn variant="ghost" className="w-full" disabled={!canPlaceOriginOnFloor || originAlreadyOnFloor} onClick={() => s.set({ scenario: { ...s.scenario, origin: originCellOnFloor } })}>
-              {originAlreadyOnFloor ? `Началната точка е на ${floorName(floor)}` : `Премести точката на ${floorName(floor)}`}
-            </Btn>
-            <p className="mt-1 text-sm text-ink-dim">След това можеш да я плъзнеш върху желаната проходима клетка.</p>
-          </div>
+        {s.scenario.type === 'earthquake' ? (
+          <EarthquakeScenarioPanel
+            value={s.scenario.earthquake}
+            onChange={(earthquake) => s.set({ scenario: { ...s.scenario, earthquake } })}
+          />
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-ink-dim">
+              Влачи цветната точка на плана, за да зададеш откъде започва.
+              {floors > 1 && ' Бедствието засяга етажа, на който започва (точката се влачи по избрания етаж).'}
+            </p>
+            {floors > 1 && (
+              <div className="mt-3">
+                <Btn variant="ghost" className="w-full" disabled={!canPlaceOriginOnFloor || originAlreadyOnFloor} onClick={() => s.set({ scenario: { ...s.scenario, origin: originCellOnFloor } })}>
+                  {originAlreadyOnFloor ? `Началната точка е на ${floorName(floor)}` : `Премести точката на ${floorName(floor)}`}
+                </Btn>
+                <p className="mt-1 text-sm text-ink-dim">След това можеш да я плъзнеш върху желаната проходима клетка.</p>
+              </div>
+            )}
+          </>
         )}
         <label className="mt-3 block text-[1rem]">
           <span className="flex items-center justify-between">
-            <span className="text-ink-dim">Скорост на разпространение</span>
+            <span className="text-ink-dim">{s.scenario.type === 'earthquake' ? 'Множител на отломки и вторични трусове' : 'Скорост на разпространение'}</span>
             <span className="font-semibold tabular-nums text-ink">{fmtSpread(s.scenario.spreadSpeed || 1)}</span>
           </span>
           <input

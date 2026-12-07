@@ -77,7 +77,7 @@ export class Simulation {
       for (let f = 1; f < nf; f++) this.floorOf.fill(f, f * step);
     }
     this.portals = buildPortals(this.g);
-    this.hazard = createHazard(scenario.type, scenario.spreadSpeed || 1);
+    this.hazard = createHazard(scenario.type, scenario.spreadSpeed || 1, scenario.earthquake);
     this.hazard.init(this.g, scenario.origin, this.rng, this.portals);
     const lab = labelExits(this.g);
     this.exits = lab.exits;

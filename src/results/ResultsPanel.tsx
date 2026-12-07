@@ -6,6 +6,7 @@ import { floorCount, floorName } from '../sim/floors';
 import { DISASTERS, fmtTime } from '../components/labels';
 import { Btn, Section } from '../components/ui';
 import { openReport } from './report';
+import { epicentralDistanceKm, earthquakeIntensityLabel, estimateEarthquakeIntensity } from '../sim/earthquake';
 
 export default function ResultsPanel() {
   const r = useProject((s) => s.results);
@@ -24,6 +25,7 @@ export default function ResultsPanel() {
   // Times only compare when plan and all simulation inputs are identical and everyone got out in both runs.
   const delta = prev && comparablePrev && r.trapped === 0 && prev.trapped === 0 ? r.totalTime - prev.totalTime : null;
   const rooms = [...r.rooms].sort((a, b) => (b.time ?? Infinity) - (a.time ?? Infinity));
+  const earthquakeIntensity = scenario.type === 'earthquake' ? estimateEarthquakeIntensity(scenario.earthquake) : null;
 
   const applyFix = (i: number) => {
     const fix = r.recommendations[i].fix;
@@ -62,6 +64,11 @@ export default function ResultsPanel() {
                 ? 'в рамките на целта'
                 : `над целта с ${fmtTime(r.totalTime - target)}`}
           </div>
+          {earthquakeIntensity !== null && (
+            <div className="mt-2 text-sm text-ink-dim">
+              Земетресение: M {scenario.earthquake.magnitude.toFixed(1)} · дълбочина {scenario.earthquake.depthKm} km · разстояние {epicentralDistanceKm(scenario.earthquake).toFixed(1)} km · {earthquakeIntensityLabel(earthquakeIntensity)} ({earthquakeIntensity.toFixed(1)}/10)
+            </div>
+          )}
           {prev && comparablePrev && (
             <div className="mt-2 text-sm text-ink-dim">
               Предишен опит: {prev.trapped > 0 ? '—' : fmtTime(prev.totalTime)}
@@ -111,7 +118,7 @@ export default function ResultsPanel() {
       <Section title="Натоварване на изходите">
         <div className="space-y-2">
           {r.exits.map((e) => (
-            <div key={e.name}>
+            <div key={e.id}>
               <div className="flex justify-between text-sm"><span className="text-ink">{e.name}</span><span className="tabular-nums text-ink-dim">{e.count} души · {Math.round(e.share * 100)}%</span></div>
               <div className="mt-0.5 h-2 overflow-hidden rounded-full bg-raised">
                 <div className={`h-full ${e.share > 0.5 ? 'bg-red-500' : 'bg-accent'}`} style={{ width: `${e.share * 100}%` }} />

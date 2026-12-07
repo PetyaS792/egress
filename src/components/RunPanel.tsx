@@ -3,6 +3,7 @@ import { simRef, skipToEnd, stopSimulation } from '../store/simControl';
 import { AGENT_STATE as S } from '../sim/types';
 import { DISASTERS, fmtSpread, fmtTime } from './labels';
 import { Btn, Section } from './ui';
+import { epicentralDistanceKm, earthquakeIntensityLabel, estimateEarthquakeIntensity } from '../sim/earthquake';
 
 export default function RunPanel() {
   useProject((s) => s.simTick);
@@ -22,12 +23,19 @@ export default function RunPanel() {
   const d = DISASTERS[sim.hazard.type];
   const inPreDelay = sim.t < sim.hazard.preDelay;
   const speedLabel = fmtSpread(sim.scenario.spreadSpeed || 1);
+  const earthquakeIntensity = sim.scenario.type === 'earthquake' ? estimateEarthquakeIntensity(sim.scenario.earthquake) : null;
+  const rateLabel = sim.hazard.type === 'earthquake' ? 'ефекти' : 'разпространение';
 
   return (
     <div>
-      <Section title={`${d.label}${` · разпространение ${speedLabel}`} - симулация`}>
+      <Section title={`${d.label} · ${rateLabel} ${speedLabel} - симулация`}>
         <div className="text-sm uppercase tracking-wide text-ink-dim">Изминало време</div>
         <div className="font-display text-5xl font-bold tabular-nums text-ink">{fmtTime(sim.t)}</div>
+        {earthquakeIntensity !== null && (
+          <div className="mt-2 rounded-md bg-amber-500/10 px-2 py-1 text-sm text-amber-900">
+            M {sim.scenario.earthquake.magnitude.toFixed(1)} · дълбочина {sim.scenario.earthquake.depthKm} km · {epicentralDistanceKm(sim.scenario.earthquake).toFixed(1)} km · {earthquakeIntensityLabel(earthquakeIntensity)} ({earthquakeIntensity.toFixed(1)}/10)
+          </div>
+        )}
         {inPreDelay && <div className="mt-1 rounded-md bg-amber-500/10 px-2 py-1 text-[1rem] text-amber-700">Падни, прикрий се, задръж… {Math.ceil(sim.hazard.preDelay - sim.t)} s</div>}
         <div className="mt-4">
           <div className="flex justify-between text-[1rem]">

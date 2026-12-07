@@ -76,7 +76,8 @@ useProject.subscribe((s, prev) => {
     s.targetTime !== prev.targetTime ||
     a.type !== b.type ||
     a.origin !== b.origin ||
-    a.spreadSpeed !== b.spreadSpeed;
+    a.spreadSpeed !== b.spreadSpeed ||
+    a.earthquake !== b.earthquake;
   if (!changed) return;
   const cur = useMonteCarlo.getState();
   if (cur.status === 'idle' && !cur.stats) return;

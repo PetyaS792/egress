@@ -8,5 +8,6 @@ export function comparisonKey(planHash: string, scenario: Scenario): string {
     scenario.origin,
     scenario.seed,
     scenario.spreadSpeed,
+    scenario.earthquake,
   ]);
 }

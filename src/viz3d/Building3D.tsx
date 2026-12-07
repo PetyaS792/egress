@@ -14,6 +14,7 @@ import { BuildingMesh } from './BuildingMesh';
 import { Agents3D } from './Agents3D';
 import { Hazards3D } from './Hazards3D';
 import { CS, WALL_H, cellWorld, floorShift, floorY, toWorld, viewSpan, worldToCell } from './coords';
+import { estimateEarthquakeIntensity } from '../sim/earthquake';
 
 /** Whether floor f is drawn: always, unless the view is limited to the active floor. */
 function useFloorVisible() {
@@ -189,7 +190,7 @@ function OriginMarker({ g }: { g: GridData }) {
     const HIT_R = 24;
     const markerShown = () => {
       const s = useProject.getState();
-      return !s.onlyActiveFloor || cellFloor(g, cellRef.current) === s.activeFloor;
+      return s.scenario.type !== 'earthquake' && (!s.onlyActiveFloor || cellFloor(g, cellRef.current) === s.activeFloor);
     };
 
     const screenPos = () => {
@@ -250,7 +251,7 @@ function OriginMarker({ g }: { g: GridData }) {
     };
   }, [gl, camera, controls, g, plane, raycaster, hitPoint, ndc, projected]);
 
-  if (!visible(floor)) return null;
+  if (type === 'earthquake' || !visible(floor)) return null;
   const [x, z] = cellWorld(g, cell);
   const [sx, sy] = floorShift(g, floor, explode, layout);
   return (
@@ -269,8 +270,10 @@ function CameraRig({ g }: { g: GridData }) {
   const shake = useRef(new THREE.Vector3());
   const layout = useProject((s) => s.layout);
   const explode = useProject((s) => s.explode);
+  const earthquakeScenario = useProject((s) => s.scenario.earthquake);
   const activeFloor = useProject((s) => s.activeFloor);
   const onlyActiveFloor = useProject((s) => s.onlyActiveFloor);
+  const earthquakeIntensity = useMemo(() => estimateEarthquakeIntensity(earthquakeScenario), [earthquakeScenario]);
   const floors = floorCount(g);
   const D = Math.max(g.w, floorRows(g)) * CS;
   const spread = layout === 'spread' && floors > 1;
@@ -327,7 +330,8 @@ function CameraRig({ g }: { g: GridData }) {
     if (!sim || s.mode === 'edit') return;
     // Earthquake: shake while everyone drops, covers and holds.
     if (s.mode === 'run' && sim.hazard.type === 'earthquake' && sim.t < sim.hazard.preDelay) {
-      shake.current.set((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.35);
+      const factor = Math.min(1.8, Math.max(0.35, earthquakeIntensity / 5));
+      shake.current.set((Math.random() - 0.5) * 0.35 * factor, (Math.random() - 0.5) * 0.2 * factor, (Math.random() - 0.5) * 0.35 * factor);
       camera.position.add(shake.current);
     }
     // Follow the selected room's class.

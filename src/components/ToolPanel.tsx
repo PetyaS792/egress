@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useProject, type Tool } from '../store/useProject';
 import { Btn } from './ui';
 
@@ -15,7 +16,16 @@ const TOOLS: { id: Tool; label: string; swatch: string; hint: string }[] = [
 ];
 
 export default function ToolPanel() {
-  const s = useProject();
+  const s = useProject(
+    useShallow((state) => ({
+      tool: state.tool,
+      brushMode: state.brushMode,
+      undoAvailable: state.undoStack.length > 0,
+      view: state.view,
+      set: state.set,
+      undo: state.undo,
+    })),
+  );
 
   const pickTool = (t: Tool) => {
     const brushMode = t === 'room' || t === 'corridor' || t === 'stairs' ? 'rect' : t === 'line' ? 'line' : t === 'select' ? s.brushMode : 'brush';
@@ -62,7 +72,7 @@ export default function ToolPanel() {
           </div>
         )}
         <div className="mt-2">
-          <Btn onClick={s.undo} disabled={!s.undoStack.length} title="Отмени (Ctrl+Z)" className="w-full">↶ Отмени</Btn>
+          <Btn onClick={s.undo} disabled={!s.undoAvailable} title="Отмени (Ctrl+Z)" className="w-full">↶ Отмени</Btn>
         </div>
         {s.view === '3d' && s.tool !== 'select' && <p className="mt-2 text-sm text-amber-600">Рисуването работи в 2D изгледа.</p>}
       </div>

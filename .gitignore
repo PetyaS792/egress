@@ -1,6 +1,14 @@
 node_modules
 dist
 .DS_Store
+*.log
+*.log.*
+coverage/
+build/
+*.tsbuildinfo
+.tmp/
+Microsoft/
+
 # Local environment files may contain API keys. Keep example templates trackable.
 .env
 .env.*
@@ -8,3 +16,4 @@ dist
 api/.env
 api/.env.*
 !api/.env.example
+api/data/

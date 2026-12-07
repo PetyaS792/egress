@@ -88,7 +88,7 @@ const FEATURES = [
   { t: 'Препоръки с „Приложи“', d: 'Не само диагноза: нов изход край най-проблемната стая или по-широк проход - с едно кликване и отмяна.', i: 'M5 12l5 5L20 7' },
   { t: 'Методът „Монте Карло“', d: '20, 50 или 100 учения наведнъж: средно, най-лошо време и най-рискови стаи. Най-лошият случай се пуска на живо.', i: 'M4 20h16M7 20V10M12 20V4M17 20v-7' },
   { t: 'Четири бедствия', d: 'Различна механика за всяко: огън и дим, отломки и вторични трусове, вода, невидим газ.', i: 'M13 2L4 14h7l-1 8 9-12h-7z' },
-  { t: 'Всичко в браузъра', d: 'Без сървър и без вход. Планът на сградата не напуска компютъра ти; проектите се пазят локално и се експортират.', i: 'M3 12a9 9 0 1018 0 9 9 0 00-18 0zM3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18' },
+  { t: 'Симулацията в браузъра', d: 'Планът на сградата не напуска компютъра ти; симулацията и проектите се пазят локално, а профилът се съхранява защитено.', i: 'M3 12a9 9 0 1018 0 9 9 0 00-18 0zM3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18' },
   { t: 'Отчет за печат', d: 'Страница с резултатите и снимка на симулацията, готова за печат като PDF.', i: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6' },
 ];
 
@@ -178,7 +178,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
             { v: <CountUp to={4} />, l: 'вида бедствия' },
             { v: <CountUp to={334} />, l: 'души в демо сградата' },
             { v: <CountUp to={4} prefix="~" />, l: 'секунди за 50 учения' },
-            { v: <CountUp to={0} />, l: 'сървъра - всичко е в браузъра' },
+            { v: <CountUp to={0} />, l: 'сървъра за симулация - тя е в браузъра' },
           ].map((s, i) => (
             <Reveal key={i} delay={i * 0.1} className="text-center">
               <div className="font-display text-5xl font-bold tabular-nums text-accent">{s.v}</div>
@@ -373,7 +373,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
 
         <Reveal className="mt-10">
           <div className="flex flex-wrap items-center justify-center gap-2.5 text-sm font-medium text-ink-dim">
-            {['Многоизточников Dijkstra', 'Агентен модел', 'Детерминистични seed-ове', 'Web Workers', 'React + Three.js', 'Без бекенд'].map((t) => (
+            {['Многоизточников Dijkstra', 'Агентен модел', 'Детерминистични seed-ове', 'Web Workers', 'React + Three.js', 'Локална симулация'].map((t) => (
               <span key={t} className="rounded-full bg-surface px-3.5 py-1.5 ring-1 ring-black/5">{t}</span>
             ))}
           </div>
@@ -387,7 +387,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
             <div className="lp-blob -left-10 -top-10 -z-10 h-56 w-56 bg-white/40" />
             <div className="lp-blob -bottom-16 right-0 -z-10 h-64 w-64 bg-amber-300/40" style={{ animationDelay: '-7s' }} />
             <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Пуснете първото си виртуално учение</h2>
-            <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">Демо сградата е заредена и готова. Изберете бедствие и натиснете „Старт“.</p>
+            <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">Влезте или създайте профил, за да започнете първото си виртуално учение.</p>
             <button
               type="button"
               onClick={onOpen}
