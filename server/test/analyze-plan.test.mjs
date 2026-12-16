@@ -5,8 +5,8 @@ import {
   handleAnalyzePlan,
   isAllowedAnalyzeOrigin,
   reserveDailyQuota,
-} from './analyze-plan.js';
-import { TOOL } from './prompt.mjs';
+} from '../../api/analyze-plan.js';
+import { TOOL } from '../prompt.mjs';
 
 function responseRecorder() {
   const headers = {};

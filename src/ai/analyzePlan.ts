@@ -1,7 +1,7 @@
 import { sanitizeSpec, type PlanSpec } from './planSpec';
 
 /**
- * Where the AI proxy (api/server.mjs) lives. In local development, follow the
+ * Where the AI proxy (server/server.mjs) lives. In local development, follow the
  * hostname used to open the app so localhost and 127.0.0.1 both reach their
  * matching API address. For a hosted build, set VITE_API_URL to the public API URL.
  */

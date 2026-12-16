@@ -7,9 +7,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "node server.mjs",
-    "dev": "node dev.mjs",
-    "test": "node --test"
+    "start": "node ../server/server.mjs",
+    "dev": "node ../server/dev.mjs",
+    "test": "node --test ../server/test/*.test.mjs"
   },
   "dependencies": {
     "@upstash/redis": "^1.41.1",

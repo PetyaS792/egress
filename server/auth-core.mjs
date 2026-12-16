@@ -103,7 +103,7 @@ async function getDatabase() {
     }
     if (!sqlitePromise) {
       sqlitePromise = import('better-sqlite3').then(({ default: Database }) => {
-        const path = resolve(process.env.AUTH_SQLITE_PATH || fileURLToPath(new URL('./data/egress.sqlite', import.meta.url)));
+        const path = resolve(process.env.AUTH_SQLITE_PATH || fileURLToPath(new URL('../api/data/egress.sqlite', import.meta.url)));
         mkdirSync(dirname(path), { recursive: true });
         sqlite = new Database(path);
         sqlite.pragma('foreign_keys = ON');

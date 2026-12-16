@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Redis } from '@upstash/redis';
-import { analyzePlanWithAI, getAIConfig } from './ai-provider.mjs';
-import { requireAuthenticatedUser } from './auth-core.mjs';
+import { analyzePlanWithAI, getAIConfig } from '../server/ai-provider.mjs';
+import { requireAuthenticatedUser } from '../server/auth-core.mjs';
 
 const MAX_IMAGE_B64 = 6_500_000;
 const DEFAULT_DAILY_LIMIT_PER_CLIENT = 40;

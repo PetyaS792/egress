@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzePlanWithAI, getAIConfig } from './ai-provider.mjs';
+import { analyzePlanWithAI, getAIConfig } from '../ai-provider.mjs';
 
 const request = {
   apiKey: 'test-secret',

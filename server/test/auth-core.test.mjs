@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { closeAuthDatabase, handleAuth, requireAuthenticatedUser, validateRegistration } from './auth-core.mjs';
+import { closeAuthDatabase, handleAuth, requireAuthenticatedUser, validateRegistration } from '../auth-core.mjs';
 
 function responseRecorder() {
   const headers = {};

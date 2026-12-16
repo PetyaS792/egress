@@ -83,7 +83,8 @@ Passwords are hashed with scrypt. Session tokens are random, stored only as SHA-
 
 ```text
 src/        React app and browser-side simulation logic
-api/        authentication API and optional AI backend
+api/        Vercel serverless endpoint handlers only
+server/     local API server, shared backend modules, and API tests
 public/     static assets
 README.md   project overview and onboarding
 vercel.json deployment and serverless route configuration
