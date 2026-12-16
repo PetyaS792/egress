@@ -92,7 +92,7 @@ vercel.json deployment and serverless route configuration
 
 ## Deployment
 
-The repository includes Vercel routing and build configuration in `vercel.json`. Configure production database, origin, and AI credentials as server-side environment variables as described above; never expose them through frontend `VITE_*` variables.
+The repository includes Vercel routing and build configuration in `vercel.json`. Configure production database, origin, and AI credentials as server-side environment variables as described above; never expose them through frontend `VITE_*` variables
 
 ## Stack
 
