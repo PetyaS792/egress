@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Redis } from '@upstash/redis';
 import { analyzePlanWithAI, getAIConfig } from '../server/ai-provider.mjs';
-import { requireAuthenticatedUser } from '../server/auth-core.mjs';
+import { isAllowedOrigin, requireAuthenticatedUser } from '../server/auth-core.mjs';
 
 const MAX_IMAGE_B64 = 6_500_000;
 const DEFAULT_DAILY_LIMIT_PER_CLIENT = 40;
@@ -43,7 +43,7 @@ export function isAllowedAnalyzeOrigin(origin, configuredOrigins = process.env.A
 
 function applyAnalyzeCors(req, res) {
   const origin = req.headers?.origin;
-  if (!isAllowedAnalyzeOrigin(origin)) return false;
+  if (!isAllowedAnalyzeOrigin(origin) && !isAllowedOrigin(req)) return false;
 
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Credentials', 'true');

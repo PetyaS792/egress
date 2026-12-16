@@ -44,14 +44,16 @@ function allowedOrigins() {
   return new Set((configured ? configured.split(',') : DEFAULT_ORIGINS).map((value) => value.trim()).filter(Boolean));
 }
 
-function isAllowedOrigin(req) {
+export function isAllowedOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return false;
   if (allowedOrigins().has(origin)) return true;
 
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   const protocol = req.headers['x-forwarded-proto'] || (process.env.NODE_ENV === 'production' ? 'https' : 'http');
-  return !!host && origin === `${String(protocol).split(',')[0].trim()}://${String(host).split(',')[0].trim()}`;
+  const normalizedHost = String(host || '').split(',')[0].trim();
+  const normalizedProtocol = String(protocol).split(',')[0].trim();
+  return !!normalizedHost && origin === `${normalizedProtocol}://${normalizedHost}`;
 }
 
 export function applyAuthCors(req, res) {

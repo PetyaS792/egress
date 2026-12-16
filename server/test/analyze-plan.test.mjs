@@ -68,6 +68,39 @@ test('analyze-plan rejects an unauthorized origin with 403 before authentication
   });
 });
 
+test('analyze-plan allows its own deployment origin when it is absent from the allowlist', async () => {
+  await withEnv({ AUTH_ALLOWED_ORIGINS: '', ALLOWED_ORIGINS: '' }, async () => {
+    const res = responseRecorder();
+    await handleAnalyzePlan(
+      {
+        method: 'OPTIONS',
+        headers: {
+          origin: 'https://preview-egress.example',
+          'x-forwarded-host': 'preview-egress.example',
+          'x-forwarded-proto': 'https',
+        },
+      },
+      res,
+    );
+    assert.equal(res.status, 204);
+    assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://preview-egress.example');
+
+    const denied = responseRecorder();
+    await handleAnalyzePlan(
+      {
+        method: 'OPTIONS',
+        headers: {
+          origin: 'https://attacker.example',
+          'x-forwarded-host': 'preview-egress.example',
+          'x-forwarded-proto': 'https',
+        },
+      },
+      denied,
+    );
+    assert.equal(denied.status, 403);
+  });
+});
+
 test('analyze-plan responds 429 and Retry-After when the shared daily quota is exhausted', async () => {
   await withEnv({
     AUTH_ALLOWED_ORIGINS: 'https://app.example',
