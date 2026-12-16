@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 // Node versions can load that trust store; using it keeps certificate checks on.
 const [major, minor] = process.versions.node.split('.').map(Number);
 const args = [];
-const envFile = fileURLToPath(new URL('../api/.env', import.meta.url));
-if (existsSync(envFile)) args.push(`--env-file=${envFile}`);
+const apiEnvFile = fileURLToPath(new URL('../api/.env', import.meta.url));
+const neonEnvFile = fileURLToPath(new URL('../.env', import.meta.url));
+if (existsSync(apiEnvFile)) args.push(`--env-file=${apiEnvFile}`);
+if (existsSync(neonEnvFile)) args.push(`--env-file=${neonEnvFile}`);
 args.push(fileURLToPath(new URL('./server.mjs', import.meta.url)));
 if (major > 22 || (major === 22 && minor >= 15)) args.unshift('--use-system-ca');
 

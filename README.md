@@ -4,7 +4,7 @@ Egress is a browser-based evacuation simulator for schools and other buildings. 
 
 The project is designed to answer a practical question that ordinary drills do not: how long does evacuation actually take, where do the bottlenecks form, and what should be changed to improve safety. Every run produces a total evacuation time, congestion hotspots, exit load, room-by-room details, and plain-language recommendations.
 
-The simulation runs in the browser. User accounts and AI plan reading use the `api/` service; local accounts use a persistent SQLite file, while production accounts and sessions use PostgreSQL.
+The simulation runs in the browser. User accounts and AI plan reading use the `api/` service; accounts use persistent SQLite locally by default or PostgreSQL when `DATABASE_URL` is configured.
 
 ## What this project includes
 
@@ -35,7 +35,7 @@ In a second terminal, start the API:
 npm run api
 ```
 
-Then open the local Vite URL in the browser. Local registration and login use a persistent SQLite database created automatically; no credentials or `.env` file are needed. The first run loads a demo school with a preconfigured building layout and population.
+Then open the local Vite URL in the browser. Local registration and login use a persistent SQLite database by default; no database credentials are required. If the repository is linked to Neon, `npm run api` also loads the root `.env` created by Neon and uses its `DATABASE_URL` for PostgreSQL auth. The first run loads a demo school with a preconfigured building layout and population.
 
 Production build:
 
@@ -73,7 +73,7 @@ Open the frontend at the localhost origin allowed by `api/.env` (normally `http:
 
 ## Authentication
 
-Local development works without external database credentials: the API stores users and sessions in `api/data/egress.sqlite`, which persists across API restarts and is ignored by Git. Run `npm run dev` and `npm run api` in separate terminals.
+Local development uses `api/data/egress.sqlite` when `DATABASE_URL` is unset. When linked to Neon, the root `.env` supplies `DATABASE_URL`; the local API loads it alongside `api/.env` and automatically creates the auth tables on first use. Both files are ignored by Git. Run `npm run dev` and `npm run api` in separate terminals.
 
 For production, use PostgreSQL 13+ and set `DATABASE_URL` and `AUTH_ALLOWED_ORIGINS` as API service environment variables. The API creates its tables automatically. If the frontend and API are deployed separately, set the frontend's `VITE_API_URL` to the API's HTTPS origin. Vercel deployments also need `DATABASE_URL`; local SQLite is intentionally disabled in production because serverless filesystems are not persistent. Never expose `DATABASE_URL` as a `VITE_*` variable, and use TLS for PostgreSQL connections when required by the database provider.
 
