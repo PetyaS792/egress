@@ -9,8 +9,10 @@ import RunPanel from './components/RunPanel';
 import ResultsPanel from './results/ResultsPanel';
 import ViewToolbar from './components/ViewToolbar';
 import PlanCanvas from './editor/PlanCanvas';
+import FloorOverview from './editor/FloorOverview';
 import ErrorBoundary, { ViewCrash } from './components/ErrorBoundary';
 import type { AuthUser } from './auth/api';
+import { floorCount } from './sim/floors';
 
 const Building3D = lazy(() => import('./viz3d/Building3D'));
 
@@ -51,33 +53,45 @@ function useSimLoop() {
   }, [mode, simId]);
 }
 
-export default function App({ user, onLogout }: { user: AuthUser; onLogout: () => Promise<void> }) {
+export default function App({
+  user,
+  guestMode,
+  onLogout,
+  onLogin,
+}: {
+  user: AuthUser | null;
+  guestMode: boolean;
+  onLogout: () => Promise<void>;
+  onLogin: () => void;
+}) {
   const mode = useProject((s) => s.mode);
   const view = useProject((s) => s.view);
+  const floorOverview = useProject((s) => s.floorOverview);
+  const floors = useProject((s) => floorCount(s.grid));
   useSimLoop();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && useProject.getState().mode === 'edit') {
+      if (user && (e.ctrlKey || e.metaKey) && e.key === 'z' && useProject.getState().mode === 'edit') {
         e.preventDefault();
         useProject.getState().undo();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [user]);
 
   return (
     <div className="flex h-screen flex-col bg-base text-ink">
-      <Header user={user} onLogout={onLogout} />
+      <Header user={user} onLogout={onLogout} onLogin={onLogin} />
       <div className="flex min-h-0 flex-1">
         <aside className={`${mode === 'results' ? 'w-96' : 'w-[22rem]'} shrink-0 overflow-y-auto border-r border-line bg-surface`}>
-          {mode === 'edit' ? <EditPanel /> : mode === 'run' ? <RunPanel /> : <ResultsPanel />}
+          {mode === 'edit' ? <EditPanel canEdit={!!user} /> : mode === 'run' ? <RunPanel /> : <ResultsPanel canEdit={!!user} />}
         </aside>
         <main className="relative min-w-0 flex-1 bg-base">
           <ViewToolbar />
           {view === '2d' ? (
-            <PlanCanvas />
+            floorOverview && floors > 1 ? <FloorOverview /> : <PlanCanvas readOnly={guestMode} />
           ) : (
             <ErrorBoundary resetKey={view} fallback={() => <ViewCrash />}>
               <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-sm text-ink-dim" role="status">Зареждаме 3D визуализация…</div>}>
@@ -86,7 +100,7 @@ export default function App({ user, onLogout }: { user: AuthUser; onLogout: () =
             </ErrorBoundary>
           )}
         </main>
-        {mode === 'edit' && (
+        {mode === 'edit' && !guestMode && (
           <aside className="w-80 shrink-0 border-l border-line bg-surface">
             <ToolPanel />
           </aside>

@@ -50,8 +50,8 @@ export function Agents3D({ sim }: { sim: Simulation }) {
         // Side by side, the stairs are flat treads: nobody climbs a ramp.
         const r0 = flat ? 0 : stairH[a.cell];
         const ramp = flat ? 0 : a.next >= 0 ? r0 + (stairH[a.next] - r0) * a.progress : r0;
-        const [fx, fy] = floorShift(sim.g, a.fl + a.lift, explode, layout);
-        o.position.set(x + fx, fy + ramp + 0.36 * s, z);
+        const [fx, fy, fz] = floorShift(sim.g, a.fl + a.lift, explode, layout);
+        o.position.set(x + fx, fy + ramp + 0.36 * s, z + fz);
         o.scale.setScalar(s);
         const want = a.state === S.TRAPPED ? TRAPPED : following && a.room === selectedRoom ? FOLLOWED : BASE;
         if (colorState[k] !== want) {

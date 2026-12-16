@@ -39,6 +39,15 @@ test('session check returns an unauthenticated user without trusting browser sto
   assert.equal(res.headers['Cache-Control'], 'no-store');
 });
 
+test('session check allows the alternate local frontend port', async () => {
+  const req = { method: 'GET', headers: { origin: 'http://127.0.0.1:5181', host: '127.0.0.1:8787' } };
+  const res = responseRecorder();
+  await handleAuth('me', req, res);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json(), { user: null });
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'http://127.0.0.1:5181');
+});
+
 test('same-origin session check also works when the browser omits Origin on GET', async () => {
   const res = responseRecorder();
   await handleAuth('me', { method: 'GET', headers: { host: 'app.example' } }, res);

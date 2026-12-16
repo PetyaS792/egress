@@ -143,7 +143,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
             </Reveal>
             <Reveal delay={0.2}>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-dim">
-                Egress пуска стотици виртуални евакуации на всяка сграда - при пожар, земетресение, наводнение или газ - и показва къде хората заседават и какво да се промени.
+                Egress пуска стотици виртуални евакуации на всяка сграда - при пожар, земетресение, наводнение или газ - и показва къде хората засядат и какво може да се промени.
               </p>
             </Reveal>
             <Reveal delay={0.3} className="mt-9 flex flex-wrap items-center gap-4">
@@ -176,7 +176,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
         <div className="mx-auto grid max-w-6xl grid-cols-2 gap-y-8 px-5 py-10 md:grid-cols-4">
           {[
             { v: <CountUp to={4} />, l: 'вида бедствия' },
-            { v: <CountUp to={334} />, l: 'души в демо сградата' },
+            { v: <CountUp to={20} />, l: 'поддържани етажа' },
             { v: <CountUp to={4} prefix="~" />, l: 'секунди за 50 учения' },
             { v: <CountUp to={0} />, l: 'сървъра за симулация - тя е в браузъра' },
           ].map((s, i) => (
@@ -387,7 +387,7 @@ export default function Landing({ onOpen }: { onOpen: () => void }) {
             <div className="lp-blob -left-10 -top-10 -z-10 h-56 w-56 bg-white/40" />
             <div className="lp-blob -bottom-16 right-0 -z-10 h-64 w-64 bg-amber-300/40" style={{ animationDelay: '-7s' }} />
             <h2 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Пуснете първото си виртуално учение</h2>
-            <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">Влезте или създайте профил, за да започнете първото си виртуално учение.</p>
+            <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">Разгледайте демо сградата без профил. За собствени планове и симулации влезте или създайте профил.</p>
             <button
               type="button"
               onClick={onOpen}

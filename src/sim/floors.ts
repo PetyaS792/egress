@@ -7,7 +7,28 @@ import { C, type GridData, type Room } from './types';
  * A grid without `floors` / `floorH` is a single floor.
  */
 export const FLOOR_GAP = 2;
-export const MAX_FLOORS = 8;
+export const MAX_FLOORS = 20;
+
+export interface FloorTemplateGeometry {
+  cells: number[];
+  roomIds: number[];
+  stairDir: number[];
+  rooms: Room[];
+  background: string | null;
+}
+
+export interface FloorType {
+  id: string;
+  name: string;
+  geometry: FloorTemplateGeometry;
+}
+
+export interface FloorInstance {
+  floor: number;
+  typeId: string;
+  override: boolean;
+  overrideGeometry?: FloorTemplateGeometry;
+}
 
 export const floorCount = (g: GridData) => g.floors ?? 1;
 export const floorRows = (g: GridData) => g.floorH ?? g.h;
@@ -32,6 +53,141 @@ export function floorView(g: GridData, f: number): GridData {
   const a = floorOffset(g, f);
   const b = a + g.w * rows;
   return { w: g.w, h: rows, floors: 1, floorH: rows, cells: g.cells.subarray(a, b), rooms: g.rooms.subarray(a, b), stairDir: g.stairDir.subarray(a, b) };
+}
+
+export function captureFloorGeometry(g: GridData, rooms: Room[], f: number, background: string | null = null): FloorTemplateGeometry {
+  const view = floorView(g, f);
+  const ids = Array.from(view.rooms);
+  const used = new Set(ids.filter((id) => id >= 0));
+  const remap = new Map<number, number>();
+  let next = 1;
+  for (const id of used) {
+    remap.set(id, next++);
+  }
+  const roomIds = ids.map((id) => remap.get(id) ?? -1);
+  const capturedRooms = rooms
+    .filter((room) => used.has(room.id))
+    .map((room) => ({ ...room, id: remap.get(room.id)! }));
+  return {
+    cells: Array.from(view.cells),
+    roomIds,
+    stairDir: Array.from(view.stairDir),
+    rooms: capturedRooms,
+    background,
+  };
+}
+
+export function createLegacyFloorTypes(
+  g: GridData,
+  rooms: Room[],
+  backgrounds: (string | null)[],
+): { floorTypes: FloorType[]; floorInstances: FloorInstance[] } {
+  const count = floorCount(g);
+  const floorTypes: FloorType[] = [];
+  const floorInstances: FloorInstance[] = [];
+  for (let f = 0; f < count; f++) {
+    const id = `type-${f + 1}`;
+    floorTypes.push({
+      id,
+      name: count === 1 ? 'Основен тип' : `Тип ${f + 1}`,
+      geometry: captureFloorGeometry(g, rooms, f, backgrounds[f] ?? null),
+    });
+    floorInstances.push({ floor: f, typeId: id, override: false });
+  }
+  return { floorTypes, floorInstances };
+}
+
+export function normalizeFloorMetadata(
+  g: GridData,
+  rooms: Room[],
+  backgrounds: (string | null)[],
+  floorTypes?: FloorType[] | null,
+  floorInstances?: FloorInstance[] | null,
+): { floorTypes: FloorType[]; floorInstances: FloorInstance[] } {
+  const count = floorCount(g);
+  if (floorTypes?.length && floorInstances?.length) {
+    const ids = new Set(floorTypes.map((type) => type.id));
+    let defaultType = floorTypes[0];
+    const fallback = createLegacyFloorTypes(g, rooms, backgrounds);
+    defaultType = defaultType ?? fallback.floorTypes[0];
+    const normalized = Array.from({ length: count }, (_, f) => {
+      const found = floorInstances.find((instance) => instance.floor === f);
+      if (!found || !ids.has(found.typeId)) return { floor: f, typeId: defaultType.id, override: false };
+      return {
+        floor: f,
+        typeId: found.typeId,
+        override: !!found.override,
+        ...(found.override && found.overrideGeometry ? { overrideGeometry: found.overrideGeometry } : {}),
+      };
+    });
+    return { floorTypes: floorTypes.map((type) => ({
+      ...type,
+      geometry: {
+        ...type.geometry,
+        background: type.geometry.background ?? null,
+      },
+    })), floorInstances: normalized };
+  }
+  return createLegacyFloorTypes(g, rooms, backgrounds);
+}
+
+export interface MaterializedFloors {
+  grid: GridData;
+  rooms: Room[];
+  wallRoomIds: Int16Array;
+}
+
+/** Rebuilds the existing combined grid from templates and per-floor overrides. The grid format stays unchanged for the engine. */
+export function materializeFloorTypes(
+  g: GridData,
+  floorTypes: FloorType[],
+  floorInstances: FloorInstance[],
+  fallbackRooms: Room[] = [],
+): MaterializedFloors {
+  const count = floorCount(g);
+  const rows = floorRows(g);
+  const h = count === 1 ? rows : count * floorStride(g) - FLOOR_GAP;
+  const grid: GridData = {
+    w: g.w,
+    h,
+    floors: count,
+    floorH: rows,
+    cells: new Uint8Array(g.w * h),
+    rooms: new Int16Array(g.w * h).fill(-1),
+    stairDir: new Uint8Array(g.w * h),
+  };
+  const byId = new Map(floorTypes.map((type) => [type.id, type]));
+  const rooms: Room[] = [];
+  let nextRoomId = 1;
+
+  for (let f = 0; f < count; f++) {
+    const instance = floorInstances.find((item) => item.floor === f);
+    const type = instance ? byId.get(instance.typeId) : undefined;
+    const geometry = instance?.override && instance.overrideGeometry
+      ? instance.overrideGeometry
+      : type?.geometry;
+    if (!geometry) continue;
+    const offset = floorOffset(grid, f);
+    const size = g.w * rows;
+    for (let i = 0; i < size; i++) {
+      grid.cells[offset + i] = geometry.cells[i] ?? C.VOID;
+      grid.stairDir[offset + i] = geometry.stairDir[i] ?? 0;
+    }
+    const localToGlobal = new Map<number, number>();
+    for (const localRoom of geometry.rooms) {
+      if (localRoom.id < 0) continue;
+      if (!localToGlobal.has(localRoom.id)) {
+        localToGlobal.set(localRoom.id, nextRoomId++);
+      }
+      const globalId = localToGlobal.get(localRoom.id)!;
+      rooms.push({ ...localRoom, id: globalId });
+    }
+    for (let i = 0; i < size; i++) {
+      const localId = geometry.roomIds[i] ?? -1;
+      grid.rooms[offset + i] = localId >= 0 ? (localToGlobal.get(localId) ?? -1) : -1;
+    }
+  }
+  return { grid, rooms: rooms.length ? rooms : fallbackRooms, wallRoomIds: grid.rooms };
 }
 
 /** Which floor each room is on (by its first cell). */

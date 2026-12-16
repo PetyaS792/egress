@@ -29,7 +29,7 @@ function useImage(url: string | null) {
   return img;
 }
 
-export default function PlanCanvas() {
+export default function PlanCanvas({ readOnly = false }: { readOnly?: boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -120,7 +120,7 @@ export default function PlanCanvas() {
           originColor: DISASTERS[s.scenario.type].color,
           preview: preview.current,
           hover: hover.current,
-          editing: s.mode === 'edit',
+          editing: s.mode === 'edit' && !readOnly,
           stairOverlay: s.mode === 'edit' ? stairOverlay : null,
           selectedRoom: s.selectedRoom,
           showRoomNames: s.showRoomNames,
@@ -142,7 +142,7 @@ export default function PlanCanvas() {
       if (raf) cancelAnimationFrame(raf);
       requestRedraw.current = () => {};
     };
-  }, [grid, cs, bg, centroids, defaultOrigin, offset, stairOverlay]);
+  }, [grid, cs, bg, centroids, defaultOrigin, offset, stairOverlay, readOnly]);
 
   // Cell size in on-screen px, derived from the rendered (zoomed) rect - stays correct at any zoom level.
   const toCell = (e: React.PointerEvent) => {
@@ -181,7 +181,7 @@ export default function PlanCanvas() {
       return;
     }
     // Middle-click always pans; the select tool pans on drag and selects on a plain click (see onUp).
-    if (e.button === 1 || s.mode !== 'edit' || s.tool === 'select') {
+    if (readOnly || e.button === 1 || s.mode !== 'edit' || s.tool === 'select') {
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
       panDrag.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false };
       canvasRef.current!.style.cursor = 'grabbing';
@@ -265,7 +265,7 @@ export default function PlanCanvas() {
       if (canvasRef.current) canvasRef.current.style.cursor = cursor;
       if (!moved) {
         const s = useProject.getState();
-        if (s.mode === 'edit' && s.tool === 'select') {
+        if (!readOnly && s.mode === 'edit' && s.tool === 'select') {
           const cell = toCell(e);
           if (cell !== null) {
             const r = grid.rooms[cell];
@@ -319,7 +319,7 @@ export default function PlanCanvas() {
       <canvas
         ref={canvasRef}
         className="shrink-0 rounded-lg shadow-2xl shadow-black/20 ring-1 ring-black/10 bg-white touch-none"
-        style={{ cursor, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}
+        style={{ cursor: readOnly ? 'grab' : cursor, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

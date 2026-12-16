@@ -13,7 +13,7 @@ import { heatColor } from '../editor/render2d';
 import { BuildingMesh } from './BuildingMesh';
 import { Agents3D } from './Agents3D';
 import { Hazards3D } from './Hazards3D';
-import { CS, WALL_H, cellWorld, floorShift, floorY, toWorld, viewSpan, worldToCell } from './coords';
+import { CS, WALL_H, cellWorld, floorShift, floorY, spreadBounds, toWorld, viewSpan, worldToCell } from './coords';
 import { estimateEarthquakeIntensity } from '../sim/earthquake';
 
 /** Whether floor f is drawn: always, unless the view is limited to the active floor. */
@@ -23,15 +23,15 @@ function useFloorVisible() {
   return (f: number) => !only || f === active;
 }
 
-/** Side-by-side layout: a plinth under the floor (so it rests on the ground) and a clickable title in front of it. */
+/** Spread layout: a plinth under the floor (so it rests on the ground) and a clickable title in front of it. */
 function FloorBase({ g, f, active }: { g: GridData; f: number; active: boolean }) {
   const set = useProject((s) => s.set);
   const W = g.w * CS;
   const H = g.h * CS;
   return (
     <>
-      <mesh position={[0, -0.07, 0]} receiveShadow>
-        <boxGeometry args={[W + 1.2, 0.12, H + 1.2]} />
+      <mesh position={[0, -0.085, 0]} receiveShadow>
+        <boxGeometry args={[W + 1.2, 0.09, H + 1.2]} />
         <meshStandardMaterial color={active ? '#c7d7f5' : '#f8fafc'} />
       </mesh>
       <Html position={[0, 0.1, H / 2 + 1.8]} center zIndexRange={[10, 0]}>
@@ -83,13 +83,13 @@ function RoomLabels({ g }: { g: GridData }) {
         const f = rowFloor(g, c.y);
         if (!visible(f)) return null;
         const [x, z] = toWorld(g, c.x, c.y);
-        const [sx, sy] = floorShift(g, f, explode, layout);
+        const [sx, sy, sz] = floorShift(g, f, explode, layout);
         const people = r.children + r.adults + r.reducedMobility;
         const t = total.get(r.id) ?? 0;
         const o = out.get(r.id) ?? 0;
         const doneRoom = sim && t > 0 && o === t;
         return (
-          <Html key={r.id} position={[x + sx, sy + 3.6, z]} center zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+          <Html key={r.id} position={[x + sx, sy + 3.6, z + sz]} center zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
             <div
               title={`${r.name}${showRoomCounts ? ` · ${sim ? `${o}/${t} навън` : `${people} души`}` : ''}`}
               className={`w-max max-w-[5.5rem] overflow-hidden rounded px-1 py-0.5 text-center text-[10px] leading-tight ${doneRoom ? 'bg-emerald-50/80 text-emerald-800' : 'bg-white/75 text-slate-700'}`}
@@ -137,15 +137,16 @@ function HeatOverlay({ g }: { g: GridData }) {
   }, [results, g, floors, rows]);
   return (
     <>
-      {texs.map(
-        (tex, f) =>
-          visible(f) && (
-            <mesh key={f} rotation-x={-Math.PI / 2} position={[floorShift(g, f, explode, layout)[0], floorShift(g, f, explode, layout)[1] + 0.03, 0]}>
-              <planeGeometry args={[g.w * CS, rows * CS]} />
-              <meshBasicMaterial map={tex} transparent depthWrite={false} />
-            </mesh>
-          ),
-      )}
+      {texs.map((tex, f) => {
+        if (!visible(f)) return null;
+        const [sx, sy, sz] = floorShift(g, f, explode, layout);
+        return (
+          <mesh key={f} rotation-x={-Math.PI / 2} position={[sx, sy + 0.03, sz]}>
+            <planeGeometry args={[g.w * CS, rows * CS]} />
+            <meshBasicMaterial map={tex} transparent depthWrite={false} />
+          </mesh>
+        );
+      })}
     </>
   );
 }
@@ -173,7 +174,7 @@ function OriginMarker({ g }: { g: GridData }) {
   const floor = cellFloor(g, cell);
 
   /** Where floor f sits in the world, read fresh (the slider / layout can change while dragging). */
-  const shift = (f: number): [number, number] => {
+  const shift = (f: number): [number, number, number] => {
     const st = useProject.getState();
     return floorShift(g, f, st.explode, st.layout);
   };
@@ -196,7 +197,7 @@ function OriginMarker({ g }: { g: GridData }) {
     const screenPos = () => {
       const [x, z] = cellWorld(g, cellRef.current);
       const sh = shift(cellFloor(g, cellRef.current));
-      projected.set(x + sh[0], sh[1] + 1.2, z).project(camera);
+      projected.set(x + sh[0], sh[1] + 1.2, z + sh[2]).project(camera);
       const r = dom.getBoundingClientRect();
       return { x: r.left + ((projected.x + 1) / 2) * r.width, y: r.top + ((1 - projected.y) / 2) * r.height };
     };
@@ -230,7 +231,7 @@ function OriginMarker({ g }: { g: GridData }) {
       raycaster.setFromCamera(toNdc(e), camera);
       if (!raycaster.ray.intersectPlane(plane, hitPoint)) return;
       const floorGrid = floorView(g, f);
-      const local = worldToCell(floorGrid, hitPoint.x - sh[0], hitPoint.z);
+      const local = worldToCell(floorGrid, hitPoint.x - sh[0], hitPoint.z - sh[2]);
       if (local === null || !isWalkable(floorGrid.cells[local])) return;
       s.set({ scenario: { ...s.scenario, origin: local + floorOffset(g, f) } });
     };
@@ -253,9 +254,9 @@ function OriginMarker({ g }: { g: GridData }) {
 
   if (type === 'earthquake' || !visible(floor)) return null;
   const [x, z] = cellWorld(g, cell);
-  const [sx, sy] = floorShift(g, floor, explode, layout);
+  const [sx, sy, sz] = floorShift(g, floor, explode, layout);
   return (
-    <mesh ref={ref} position={[x + sx, sy + 1.2, z]} rotation-x={Math.PI}>
+    <mesh ref={ref} position={[x + sx, sy + 1.2, z + sz]} rotation-x={Math.PI}>
       <coneGeometry args={[0.35, 0.8, 16]} />
       <meshStandardMaterial color={DISASTERS[type].color} emissive={DISASTERS[type].color} emissiveIntensity={0.5} />
     </mesh>
@@ -270,14 +271,19 @@ function CameraRig({ g }: { g: GridData }) {
   const shake = useRef(new THREE.Vector3());
   const layout = useProject((s) => s.layout);
   const explode = useProject((s) => s.explode);
+  const cameraZoom = useProject((s) => s.cameraZoom);
   const earthquakeScenario = useProject((s) => s.scenario.earthquake);
   const activeFloor = useProject((s) => s.activeFloor);
   const onlyActiveFloor = useProject((s) => s.onlyActiveFloor);
   const earthquakeIntensity = useMemo(() => estimateEarthquakeIntensity(earthquakeScenario), [earthquakeScenario]);
   const floors = floorCount(g);
-  const D = Math.max(g.w, floorRows(g)) * CS;
   const spread = layout === 'spread' && floors > 1;
-  const span = viewSpan(g, layout);
+  const size = useThree((s) => s.size);
+  const focusFloor = onlyActiveFloor ? activeFloor : -1;
+  const visibleBounds = useMemo(
+    () => spread && !onlyActiveFloor ? spreadBounds(g) : null,
+    [g, spread, onlyActiveFloor],
+  );
 
   // Editing the hazard marker temporarily disables orbit controls while it is dragged.
   // Re-enable them when the simulation starts so zoom and orbit remain available.
@@ -288,39 +294,34 @@ function CameraRig({ g }: { g: GridData }) {
   }, [controls, mode]);
 
   useEffect(() => {
-    if (!controls) return;
-    if (spread) {
-      // Floors lie side by side: look at the whole row from the front.
-      if (preset.preset === 'iso') camera.position.set(0, span * 0.5, span * 0.75 + D * 0.2);
-      else if (preset.preset === 'top') camera.position.set(0, span * 0.8 + D * 0.5, 0.01);
-      controls.target.set(0, 0, 0);
-      controls.update();
-      return;
-    }
-    // Aim at the middle of the whole stack of floors.
-    const top = floorY(floors - 1, useProject.getState().explode) + WALL_H;
-    const ty = floors > 1 ? top / 2 : 0;
-    if (preset.preset === 'iso') {
-      camera.position.set(D * 0.55, D * 0.85 + ty * 1.2, D * 0.95);
-      controls.target.set(0, ty, 0);
-    } else if (preset.preset === 'top') {
-      camera.position.set(0, D * 1.5 + top, 0.01);
-      controls.target.set(0, ty, 0);
-    }
-    controls.update();
-  }, [preset.n, controls, camera, D, floors, spread, span]);
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    camera.zoom = cameraZoom;
+    camera.updateProjectionMatrix();
+  }, [camera, cameraZoom]);
 
   useEffect(() => {
-    if (!controls || !onlyActiveFloor) return;
-    const [x, y] = floorShift(g, activeFloor, explode, layout);
-    // Keep the focused floor below the two floating toolbar rows at the top of the viewport.
-    const center = new THREE.Vector3(x, y + WALL_H / 2 + Math.max(3, D * 0.15), 0);
-    const direction = camera.position.clone().sub(controls.target).normalize();
-    const floorDistance = Math.max(g.w, floorRows(g)) * CS * 0.8;
-    camera.position.copy(center).add(direction.multiplyScalar(Math.max(controls.minDistance, floorDistance)));
+    if (!controls) return;
+    if (preset.preset === 'follow') return;
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+
+    const activeShift = focusFloor >= 0 ? floorShift(g, focusFloor, explode, layout) : [0, 0, 0] as const;
+    const width = visibleBounds?.width ?? g.w * CS;
+    const depth = visibleBounds?.depth ?? floorRows(g) * CS;
+    const height = onlyActiveFloor || spread ? WALL_H : floorY(floors - 1, explode) + WALL_H;
+    const center = new THREE.Vector3(activeShift[0], activeShift[1] + height / 2, activeShift[2]);
+    const aspect = Math.max(1, size.width) / Math.max(1, size.height);
+    const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+    const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * aspect);
+    const halfFov = Math.min(verticalHalfFov, horizontalHalfFov);
+    const radius = Math.hypot(width, depth, height) / 2;
+    const distance = Math.max(4, (radius / Math.sin(halfFov)) * 1.12);
+    const direction = preset.preset === 'top'
+      ? new THREE.Vector3(0, 1, 0.001)
+      : new THREE.Vector3(0.72, 0.78, 1).normalize();
+    camera.position.copy(center).addScaledVector(direction, distance);
     controls.target.copy(center);
     controls.update();
-  }, [controls, camera, g, activeFloor, onlyActiveFloor, layout, explode, preset.n]);
+  }, [preset.n, preset.preset, controls, camera, g, focusFloor, onlyActiveFloor, layout, explode, floors, spread, visibleBounds, size]);
 
   useFrame(() => {
     camera.position.sub(shake.current);
@@ -340,8 +341,8 @@ function CameraRig({ g }: { g: GridData }) {
       for (const a of sim.agents) {
         if (a.room !== s.selectedRoom || a.state === S.EVACUATED) continue;
         const [x, z] = toWorld(sim.g, a.x, a.y);
-        const [fx, fy] = floorShift(sim.g, a.fl + a.lift, s.explode, s.layout);
-        sx += x + fx; sy += fy; sz += z; n++;
+        const [fx, fy, fz] = floorShift(sim.g, a.fl + a.lift, s.explode, s.layout);
+        sx += x + fx; sy += fy; sz += z + fz; n++;
       }
       if (n) {
         const dx = (sx / n - controls.target.x) * 0.08;
@@ -375,13 +376,18 @@ export default function Building3D() {
   const D = Math.max(g.w, floorRows(g)) * CS;
   const spread = layout === 'spread' && floors > 1;
   const span = viewSpan(g, layout);
+  const spreadArea = spreadBounds(g);
+  const maxCameraDistance = span * 3 + floors * 20;
+  const sceneHeight = spread ? WALL_H : floorY(floors - 1, explode) + WALL_H;
+  const cameraFar = maxCameraDistance + Math.hypot(g.w * CS, floorRows(g) * CS, sceneHeight);
   // Each floor as its own grid (sharing memory with the building).
   const views = useMemo(() => Array.from({ length: floors }, (_, f) => floorView(g, f)), [g, floors]);
 
   const onFloorClick = (f: number) => (e: ThreeEvent<PointerEvent>) => {
     const s = useProject.getState();
     if (s.mode !== 'edit') return;
-    const cell = worldToCell(views[f], e.point.x - floorShift(g, f, explode, layout)[0], e.point.z);
+    const [sx, , sz] = floorShift(g, f, explode, layout);
+    const cell = worldToCell(views[f], e.point.x - sx, e.point.z - sz);
     if (cell === null) return;
     if (views[f].rooms[cell] >= 0 && e.delta < 4) {
       s.set({ selectedRoom: views[f].rooms[cell], activeFloor: f });
@@ -392,7 +398,7 @@ export default function Building3D() {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: [D * 0.55, D * 0.85, D * 0.95], fov: 40, near: 0.1, far: span * 12 }}
+      camera={{ position: [D * 0.55, D * 0.85, D * 0.95], fov: 40, near: 0.5, far: cameraFar }}
       gl={{ preserveDrawingBuffer: true }}
     >
       <color attach="background" args={['#eef2f6']} />
@@ -400,7 +406,8 @@ export default function Building3D() {
       <directionalLight
         position={[span * 0.3, span * 0.8 + floors * 6, span * 0.4]}
         intensity={1.4}
-        castShadow
+        // Avoid coarse shadow-map artifacts when a single map covers a high-rise building.
+        castShadow={floors <= 8}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-span * 0.7}
         shadow-camera-right={span * 0.7}
@@ -411,15 +418,15 @@ export default function Building3D() {
       />
       {spread && (
         <mesh rotation-x={-Math.PI / 2} position={[0, -0.14, 0]} receiveShadow>
-          <planeGeometry args={[span + D * 2, D * 3]} />
+          <planeGeometry args={[spreadArea.width + D * 2, spreadArea.depth + D * 2]} />
           <meshStandardMaterial color="#e6ebf1" />
         </mesh>
       )}
       {views.map((v, f) => {
         if (!visible(f)) return null;
-        const [sx, sy] = floorShift(g, f, explode, layout);
+        const [sx, sy, sz] = floorShift(g, f, explode, layout);
         return (
-          <group key={`${version}-${f}`} position={[sx, sy, 0]}>
+          <group key={`${version}-${f}`} position={[sx, sy, sz]}>
             {spread && <FloorBase g={v} f={f} active={f === activeFloor} />}
             <BuildingMesh
               g={v}
@@ -442,7 +449,7 @@ export default function Building3D() {
       {mode === 'edit' && <OriginMarker g={g} />}
       <RoomLabels g={g} />
       <CameraRig g={g} />
-      <OrbitControls makeDefault enableZoom zoomSpeed={0.8} maxPolarAngle={Math.PI / 2.1} minDistance={4} maxDistance={span * 3 + floors * 20} />
+      <OrbitControls makeDefault enableZoom zoomSpeed={0.8} maxPolarAngle={Math.PI / 2.1} minDistance={4} maxDistance={maxCameraDistance} />
     </Canvas>
   );
 }

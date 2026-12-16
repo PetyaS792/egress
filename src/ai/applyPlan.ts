@@ -53,6 +53,7 @@ export async function generateFromPlan(signal?: AbortSignal): Promise<AiPlanResu
     scenario: { ...st.scenario, origin },
     gridVersion: st.gridVersion + 1,
   });
+  st.markFloorOverride(floor);
 
   // Stairs that do not line up with the neighbouring floors would leave people stranded.
   const warnings = [...plan.warnings, ...stairIssues(st.grid).filter((i) => i.floor === floor || i.floor === floor + 1).map((i) => i.text)];

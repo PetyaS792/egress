@@ -1,5 +1,5 @@
 import type { GridData, Room, Scenario } from '../sim/types';
-import { FLOOR_GAP, MAX_FLOORS } from '../sim/floors';
+import { FLOOR_GAP, MAX_FLOORS, normalizeFloorMetadata, type FloorInstance, type FloorType } from '../sim/floors';
 import { DEFAULT_EARTHQUAKE_SCENARIO } from '../sim/earthquake';
 import type { EarthquakeCoordinates, EarthquakeScenarioConfig } from '../sim/types';
 
@@ -23,6 +23,8 @@ export interface ProjectFile {
   scenario?: Scenario;
   targetTime?: number;
   exitNames?: Record<string, string>;
+  floorTypes?: FloorType[];
+  floorInstances?: FloorInstance[];
 }
 
 export interface ProjectData {
@@ -33,6 +35,8 @@ export interface ProjectData {
   scenario?: Scenario;
   targetTime?: number;
   exitNames?: Record<string, string>;
+  floorTypes?: FloorType[];
+  floorInstances?: FloorInstance[];
 }
 
 export function serialize(p: ProjectData): ProjectFile {
@@ -51,6 +55,8 @@ export function serialize(p: ProjectData): ProjectFile {
     scenario: p.scenario,
     targetTime: p.targetTime,
     exitNames: p.exitNames,
+    floorTypes: p.floorTypes,
+    floorInstances: p.floorInstances,
   };
 }
 
@@ -63,6 +69,63 @@ const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 
 const isFiniteInRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const bad = (why: string) => new Error(`Невалиден файл на проект (${why})`);
+
+function parseFloorGeometry(value: unknown): FloorType['geometry'] | null {
+  if (!isRecord(value)) return null;
+  if (!Array.isArray(value.cells) || !Array.isArray(value.roomIds) || !Array.isArray(value.stairDir) || !Array.isArray(value.rooms)) return null;
+  const background = typeof value.background === 'string' && value.background.startsWith('data:image/') ? value.background : null;
+  return {
+    cells: value.cells.filter((v): v is number => isInt(v, 0, 5)),
+    roomIds: value.roomIds.filter((v): v is number => isInt(v, -1, 32767)),
+    stairDir: value.stairDir.filter((v): v is number => isInt(v, 0, 4)),
+    rooms: value.rooms.filter((room): room is Room =>
+      isRecord(room) &&
+      isInt(room.id, 0, 32767) &&
+      isInt(room.adults, 0, 10000) &&
+      isInt(room.children, 0, 10000) &&
+      isInt(room.reducedMobility, 0, 10000),
+    ).map((room) => ({
+      id: room.id as number,
+      name: typeof room.name === 'string' ? room.name.slice(0, 60) : '',
+      adults: room.adults as number,
+      children: room.children as number,
+      reducedMobility: room.reducedMobility as number,
+      color: typeof room.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(room.color) ? room.color : FALLBACK_ROOM_COLOR,
+    })),
+    background,
+  };
+}
+
+function parseFloorTypes(value: unknown): FloorType[] | null {
+  if (!Array.isArray(value) || value.length > MAX_FLOORS) return null;
+  const ids = new Set<string>();
+  const types: FloorType[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id)) return null;
+    const geometry = parseFloorGeometry(item.geometry);
+    if (!geometry) return null;
+    ids.add(item.id);
+    types.push({ id: item.id.slice(0, 80), name: typeof item.name === 'string' ? item.name.slice(0, 60) : `Тип ${types.length + 1}`, geometry });
+  }
+  return types;
+}
+
+function parseFloorInstances(value: unknown): FloorInstance[] | null {
+  if (!Array.isArray(value) || value.length > MAX_FLOORS) return null;
+  const instances: FloorInstance[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isInt(item.floor, 0, MAX_FLOORS - 1) || typeof item.typeId !== 'string') return null;
+    const overrideGeometry = item.override === true ? parseFloorGeometry(item.overrideGeometry) : null;
+    if (item.override === true && !overrideGeometry) return null;
+    instances.push({
+      floor: item.floor,
+      typeId: item.typeId.slice(0, 80),
+      override: item.override === true,
+      ...(overrideGeometry ? { overrideGeometry } : {}),
+    });
+  }
+  return instances;
+}
 
 function parseEarthquakeCoordinates(value: unknown): EarthquakeCoordinates | null {
   if (value === null || value === undefined) return null;
@@ -178,7 +241,11 @@ export function deserialize(f: ProjectFile): ProjectData {
     }
   }
 
-  return { grid: { w: f.w, h: f.h, cells, rooms: roomIds, stairDir, floors, floorH }, rooms, backgrounds, scenario, targetTime, exitNames };
+  const grid = { w: f.w, h: f.h, cells, rooms: roomIds, stairDir, floors, floorH };
+  const parsedTypes = f.floorTypes ? parseFloorTypes(f.floorTypes) : null;
+  const parsedInstances = f.floorInstances ? parseFloorInstances(f.floorInstances) : null;
+  const metadata = normalizeFloorMetadata(grid, rooms, backgrounds, parsedTypes, parsedInstances);
+  return { grid, rooms, backgrounds, scenario, targetTime, exitNames, floorTypes: metadata.floorTypes, floorInstances: metadata.floorInstances };
 }
 
 const MAX_SAVED_CHARS = 1_800_000;

@@ -4,9 +4,10 @@ import egressIcon from '../assets/egress-icon.png';
 
 type Props = {
   onAuthenticated: (user: AuthUser) => void;
+  onDemo: () => void;
 };
 
-export default function AuthScreen({ onAuthenticated }: Props) {
+export default function AuthScreen({ onAuthenticated, onDemo }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
@@ -63,7 +64,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
               </svg>
             </div>
             <h1 className="font-display text-4xl font-bold leading-tight tracking-tight">По-добра подготовка започва с ясна картина.</h1>
-            <p className="mt-4 text-base leading-relaxed text-white/80">Влезте, за да симулирате евакуации, откривате тесни места и планирате по-безопасни сгради.</p>
+            <p className="mt-4 text-base leading-relaxed text-white/80">Създавайте собствени планове и симулации. Демо сградата е достъпна и без профил.</p>
           </div>
           <p className="relative text-sm text-white/70">Планирай. Симулирай. Подобри безопасността.</p>
         </section>
@@ -79,7 +80,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
               {registering ? 'Създайте профил' : 'Добре дошли отново'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-ink-dim">
-              {registering ? 'Регистрирайте се, за да започнете да планирате.' : 'Влезте, за да продължите към симулацията.'}
+              {registering ? 'Регистрирайте се, за да създадете собствени планове и симулации.' : 'Влезте, за да продължите към собствените си проекти.'}
             </p>
 
             <div className="mt-7 grid grid-cols-2 rounded-xl bg-raised p-1" role="tablist" aria-label="Избор на форма">
@@ -120,6 +121,9 @@ export default function AuthScreen({ onAuthenticated }: Props) {
               </button>
             </form>
 
+            <button type="button" onClick={onDemo} className="mt-4 w-full rounded-xl border border-line px-4 py-3 text-sm font-semibold text-ink transition hover:bg-raised">
+              Разгледай демо сградата без профил
+            </button>
             <p className="mt-6 text-center text-xs leading-relaxed text-ink-dim">Сесията ви се пази защитено в HttpOnly cookie. Паролата ви не се съхранява в четим вид.</p>
           </div>
         </section>

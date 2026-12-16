@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function Section({ title, step, children }: { title: string; step?: number; children: ReactNode }) {
   return (
@@ -37,6 +37,25 @@ export function Btn({
 }
 
 export function NumberField({ label, value, onChange, min = 0, max = 500 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+  const [draft, setDraft] = useState(String(value));
+  const isFocused = useRef(false);
+
+  useEffect(() => {
+    if (!isFocused.current) setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const entered = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(entered)) {
+      setDraft(String(value));
+      return;
+    }
+
+    const next = Math.max(min, Math.min(max, entered));
+    onChange(next);
+    setDraft(String(next));
+  };
+
   return (
     <label className="flex items-center justify-between gap-2 text-[1rem]">
       <span className="text-ink-dim">{label}</span>
@@ -44,10 +63,87 @@ export function NumberField({ label, value, onChange, min = 0, max = 500 }: { la
         type="number"
         min={min}
         max={max}
-        value={value}
-        onChange={(e) => onChange(Math.max(min, Math.min(max, Number(e.target.value) || 0)))}
+        value={draft}
+        onFocus={() => { isFocused.current = true; }}
+        onChange={(e) => setDraft(e.target.value.replace(/^0+(?=\d)/, ''))}
+        onBlur={() => {
+          isFocused.current = false;
+          commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
         className="w-20 rounded-md border border-line bg-raised px-2 py-1 text-right text-ink tabular-nums focus:border-accent focus:outline-none"
       />
     </label>
+  );
+}
+
+export function SliderField({
+  label, value, min, max, step, onChange, className = '', suffix,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (value: number) => void;
+  className?: string;
+  suffix?: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const isFocused = useRef(false);
+  const format = (v: number) => String(Number(v.toFixed(6)));
+
+  useEffect(() => {
+    if (!isFocused.current) setDraft(format(value));
+  }, [value]);
+
+  const commit = () => {
+    const entered = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(entered)) {
+      setDraft(format(value));
+      return;
+    }
+
+    const bounded = Math.max(min, Math.min(max, entered));
+    const stepped = min + Math.round((bounded - min) / step) * step;
+    const next = Number(Math.max(min, Math.min(max, stepped)).toFixed(6));
+    onChange(next);
+    setDraft(format(next));
+  };
+
+  return (
+    <div className={`flex min-w-0 items-center gap-2 ${className}`}>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={`${label} плъзгач`}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="min-w-0 flex-1 accent-accent"
+      />
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        aria-label={label}
+        onFocus={() => { isFocused.current = true; }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          isFocused.current = false;
+          commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        className="w-20 rounded-md border border-line bg-raised px-2 py-1 text-right text-ink tabular-nums focus:border-accent focus:outline-none"
+      />
+      {suffix && <span className="text-ink-dim">{suffix}</span>}
+    </div>
   );
 }

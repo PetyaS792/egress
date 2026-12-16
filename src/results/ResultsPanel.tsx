@@ -8,7 +8,7 @@ import { Btn, Section } from '../components/ui';
 import { openReport } from './report';
 import { epicentralDistanceKm, earthquakeIntensityLabel, estimateEarthquakeIntensity } from '../sim/earthquake';
 
-export default function ResultsPanel() {
+export default function ResultsPanel({ canEdit = true }: { canEdit?: boolean }) {
   const r = useProject((s) => s.results);
   const prev = useProject((s) => s.prevResults);
   const target = useProject((s) => s.targetTime);
@@ -103,7 +103,7 @@ export default function ResultsPanel() {
               <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500/15 text-xs font-bold text-amber-700">{i + 1}</span>
               <span className="min-w-0">
                 {rec.text}
-                {rec.fix &&
+                {canEdit && rec.fix &&
                   (applied.has(i) ? (
                     <span className="mt-1.5 block text-sm font-medium text-accent">Приложено - натисни „Пусни отново“, за да видиш ефекта.</span>
                   ) : (
@@ -158,7 +158,7 @@ export default function ResultsPanel() {
       <div className="space-y-2 px-4 py-4">
         <Btn variant="primary" onClick={() => startSimulation()} className="w-full py-2.5">Пусни отново</Btn>
         <Btn onClick={() => openReport(r, target)} className="w-full">Виж отчета</Btn>
-        <Btn onClick={stopSimulation} className="w-full">Промени плана и опитай пак</Btn>
+        <Btn onClick={stopSimulation} className="w-full">{canEdit ? 'Промени плана и опитай пак' : 'Към настройките на симулацията'}</Btn>
         <div className="pt-2 text-xs text-ink-dim">Същата сграда, друго бедствие:</div>
         <div className="grid grid-cols-2 gap-1.5">
           {(Object.keys(DISASTERS) as DisasterType[]).map((d) => (

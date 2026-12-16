@@ -6,19 +6,21 @@ import { C, CELL_SIZE, type DisasterType } from '../sim/types';
 import { defaultOriginCell, isWalkable } from '../sim/grid';
 import { exitKey, labelExits } from '../sim/grid';
 import { MAX_FLOORS, cellFloor, floorAlignment, floorAlignmentDelta, floorCount, floorName, floorOffset, floorShiftBounds, floorView, roomFloors, stairIssues, upperExitFloors } from '../sim/floors';
-import { DISASTERS, SPREAD_MAX, SPREAD_MIN, SPREAD_STEP, fmtSpread, fmtTime } from './labels';
-import { Btn, NumberField, Section } from './ui';
+import { DISASTERS, SPREAD_MAX, SPREAD_MIN, SPREAD_STEP, fmtTime } from './labels';
+import { Btn, NumberField, Section, SliderField } from './ui';
 import MonteCarloPanel from './MonteCarloPanel';
 import { generateFromPlan, type AiPlanResult } from '../ai/applyPlan';
 import { downloadLocalCopy, preparePlanImage } from '../store/persist';
 import EarthquakeScenarioPanel from './EarthquakeScenarioPanel';
 
-export default function EditPanel() {
+export default function EditPanel({ canEdit = true }: { canEdit?: boolean }) {
   const s = useProject(
     useShallow((state) => ({
       grid: state.grid,
       gridVersion: state.gridVersion,
       rooms: state.rooms,
+      floorTypes: state.floorTypes,
+      floorInstances: state.floorInstances,
       exitNames: state.exitNames,
       backgrounds: state.backgrounds,
       activeFloor: state.activeFloor,
@@ -36,6 +38,13 @@ export default function EditPanel() {
       shiftFloor: state.shiftFloor,
       alignFloor: state.alignFloor,
       removeFloor: state.removeFloor,
+      createFloorType: state.createFloorType,
+      copyFloorType: state.copyFloorType,
+      renameFloorType: state.renameFloorType,
+      deleteFloorType: state.deleteFloorType,
+      updateFloorType: state.updateFloorType,
+      assignFloorType: state.assignFloorType,
+      restoreFloorOverride: state.restoreFloorOverride,
       setExitName: state.setExitName,
       updateRoom: state.updateRoom,
       deleteRoom: state.deleteRoom,
@@ -44,6 +53,8 @@ export default function EditPanel() {
   const [widthM, setWidthM] = useState(40);
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [selectedTypeFloors, setSelectedTypeFloors] = useState<number[]>([]);
   const [ai, setAi] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; error?: string; result?: AiPlanResult }>({ status: 'idle' });
   const aiAbort = useRef<AbortController | null>(null);
   const floors = floorCount(s.grid);
@@ -137,6 +148,8 @@ export default function EditPanel() {
 
   return (
     <div>
+      {canEdit ? (
+        <>
       <Section step={1} title={floors > 1 ? `План на сградата · ${floorName(floor)}` : 'План на сградата'}>
         <label className="block cursor-pointer rounded-lg border-2 border-dashed border-line px-3 py-3 text-center text-[1rem] text-ink-dim hover:border-accent hover:text-ink">
           {background ? 'Смени плана (PNG/JPG)' : floors > 1 ? `Качи план за ${floorName(floor)} (PNG/JPG)` : 'Качи евакуационен план (PNG/JPG)'}
@@ -197,7 +210,7 @@ export default function EditPanel() {
         {background && (
           <div className="mt-2 flex items-center gap-2 text-[1rem]">
             <span className="text-ink-dim">Прозрачност</span>
-            <input type="range" min={0} max={1} step={0.05} value={s.bgOpacity} onChange={(e) => s.set({ bgOpacity: Number(e.target.value) })} className="flex-1 accent-accent" />
+            <SliderField label="Прозрачност" min={0} max={1} step={0.05} value={s.bgOpacity} onChange={(bgOpacity) => s.set({ bgOpacity })} className="flex-1" />
             <Btn variant="ghost" onClick={() => s.setBackground(null)}>✕</Btn>
           </div>
         )}
@@ -216,20 +229,131 @@ export default function EditPanel() {
         </p>
       </Section>
 
-      <Section step={2} title={`Етажи · ${floors}`}>
-        <div className="flex flex-wrap gap-1.5">
-          {Array.from({ length: floors }, (_, f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => s.set({ activeFloor: f })}
-              className={`rounded-lg px-2.5 py-1.5 text-[1rem] ring-1 transition ${f === floor ? 'bg-accent text-white ring-accent' : 'bg-raised text-ink ring-line hover:bg-line'}`}
-            >
-              {floorName(f)}
-              {floors > 1 && <span className="ml-1.5 text-sm opacity-70 tabular-nums">{peoplePerFloor[f]}</span>}
-            </button>
-          ))}
-        </div>
+      <Section step={2} title={`Етажи · ${floors}/${MAX_FLOORS}`}>
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span className="text-ink-dim">Избран етаж</span>
+          <select
+            aria-label="Избери етаж"
+            value={floor}
+            onChange={(e) => s.set({ activeFloor: Number(e.target.value) })}
+            className="min-w-0 max-w-48 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-ink"
+          >
+            {Array.from({ length: floors }, (_, f) => (
+              <option key={f} value={f}>{floorName(f)} · {peoplePerFloor[f]} души</option>
+            ))}
+          </select>
+        </label>
+        {floors > 1 && (
+          <div className="mt-3 space-y-2 rounded-lg bg-raised p-3">
+            <div className="flex items-center gap-2">
+              <label className="flex-1 text-sm text-ink-dim">
+                Тип на {floorName(floor)}
+                <select
+                  aria-label={`Тип на ${floorName(floor)}`}
+                  value={s.floorInstances.find((instance) => instance.floor === floor)?.typeId ?? s.floorTypes[0]?.id ?? ''}
+                  onChange={(e) => s.assignFloorType(e.target.value, [floor])}
+                  className="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-ink"
+                >
+                  {s.floorTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+                </select>
+              </label>
+              {s.floorInstances.find((instance) => instance.floor === floor)?.override && (
+                <Btn
+                  className="mt-5 whitespace-nowrap"
+                  onClick={() => s.restoreFloorOverride(floor)}
+                  title="Премахва индивидуалните промени и връща шаблонния план"
+                >
+                  Възстанови типа
+                </Btn>
+              )}
+            </div>
+            {s.floorInstances.find((instance) => instance.floor === floor)?.override && (
+              <p className="rounded-md bg-sky-500/10 px-2.5 py-1.5 text-xs text-sky-700">
+                Индивидуални промени — този етаж вече не се обновява автоматично със шаблона.
+              </p>
+            )}
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-ink">Задай тип на няколко етажа</summary>
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                {Array.from({ length: floors }, (_, f) => (
+                  <label key={f} className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ink-dim">
+                    <input
+                      type="checkbox"
+                      checked={selectedTypeFloors.includes(f)}
+                      onChange={(e) => setSelectedTypeFloors((current) =>
+                        e.target.checked ? [...current, f] : current.filter((item) => item !== f),
+                      )}
+                    />
+                    {floorName(f)}
+                  </label>
+                ))}
+              </div>
+              <Btn
+                variant="primary"
+                className="mt-2 w-full"
+                disabled={selectedTypeFloors.length === 0}
+                onClick={() => s.assignFloorType(s.floorInstances.find((instance) => instance.floor === floor)?.typeId ?? s.floorTypes[0]?.id ?? '', selectedTypeFloors)}
+              >
+                Приложи типа към избраните етажи
+              </Btn>
+            </details>
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-ink">Типове планове ({s.floorTypes.length})</summary>
+              <div className="mt-2 space-y-2">
+                {s.floorTypes.map((type) => (
+                  <div key={type.id} className="rounded-md bg-surface p-2 ring-1 ring-line">
+                    <input
+                      aria-label={`Име на ${type.name}`}
+                      value={type.name}
+                      onChange={(e) => s.renameFloorType(type.id, e.target.value)}
+                      className="w-full rounded-md border border-line bg-raised px-2 py-1 font-semibold text-ink"
+                    />
+                    <p className="mt-1 text-xs text-ink-dim">
+                      Използван от {s.floorInstances.filter((instance) => instance.typeId === type.id).length} етаж{s.floorInstances.filter((instance) => instance.typeId === type.id).length === 1 ? '' : 'а'}
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      <Btn onClick={() => s.copyFloorType(type.id)}>Копирай</Btn>
+                      <Btn onClick={() => s.updateFloorType(type.id, floor)}>Запиши {floorName(floor)}</Btn>
+                      <Btn
+                        variant="danger"
+                        disabled={s.floorTypes.length <= 1}
+                        onClick={() => s.deleteFloorType(type.id)}
+                        className="col-span-2"
+                      >
+                        Изтрий тип
+                      </Btn>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex gap-1.5">
+                  <input
+                    aria-label="Име на нов тип план"
+                    value={newTypeName}
+                    onChange={(e) => setNewTypeName(e.target.value)}
+                    placeholder="Име на тип"
+                    className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1.5 text-ink"
+                  />
+                  <Btn
+                    variant="primary"
+                    onClick={() => {
+                      s.createFloorType(newTypeName, floor);
+                      setNewTypeName('');
+                    }}
+                  >
+                    Създай
+                  </Btn>
+                </div>
+              </div>
+            </details>
+            <div className="text-xs text-ink-dim">
+              Етажи:
+              {' '}{s.floorInstances.map((instance) => {
+                const type = s.floorTypes.find((item) => item.id === instance.typeId);
+                return `${floorName(instance.floor)} — ${type?.name ?? 'Тип'}${instance.override ? ' *' : ''}`;
+              }).join(' · ')}
+            </div>
+          </div>
+        )}
         <div className="mt-3 space-y-1.5">
           <Btn onClick={() => s.addFloor(false)} disabled={floors >= MAX_FLOORS} className="w-full">+ Добави празен етаж</Btn>
           <Btn onClick={() => s.addFloor(true)} disabled={floors >= MAX_FLOORS} className="w-full" title="Стените, стаите и стълбите се копират - стълбището остава точно над предишното">
@@ -391,6 +515,13 @@ export default function EditPanel() {
           </div>
         )}
       </Section>
+        </>
+      ) : (
+        <div className="m-4 rounded-xl border border-accent/20 bg-accent/5 p-4 text-sm leading-relaxed text-ink">
+          <p className="font-semibold">Демо режим</p>
+          <p className="mt-1 text-ink-dim">Можете да разгледате сградата и да стартирате симулации. За собствен план, редактиране или качване на чертеж влезте или създайте профил.</p>
+        </div>
+      )}
 
       <Section step={4} title="Бедствие">
         <div className="grid grid-cols-2 gap-1.5">
@@ -427,25 +558,23 @@ export default function EditPanel() {
             )}
           </>
         )}
-        <label className="mt-3 block text-[1rem]">
-          <span className="flex items-center justify-between">
-            <span className="text-ink-dim">{s.scenario.type === 'earthquake' ? 'Множител на отломки и вторични трусове' : 'Скорост на разпространение'}</span>
-            <span className="font-semibold tabular-nums text-ink">{fmtSpread(s.scenario.spreadSpeed || 1)}</span>
-          </span>
-          <input
-            type="range"
+        <div className="mt-3 text-[1rem]">
+          <span className="text-ink-dim">{s.scenario.type === 'earthquake' ? 'Множител на отломки и вторични трусове' : 'Скорост на разпространение'}</span>
+          <SliderField
+            label={s.scenario.type === 'earthquake' ? 'Множител на отломки и вторични трусове' : 'Скорост на разпространение'}
             min={SPREAD_MIN}
             max={SPREAD_MAX}
             step={SPREAD_STEP}
             value={s.scenario.spreadSpeed || 1}
-            onChange={(e) => s.set({ scenario: { ...s.scenario, spreadSpeed: Number(e.target.value) } })}
-            className="mt-1 w-full accent-accent"
+            onChange={(spreadSpeed) => s.set({ scenario: { ...s.scenario, spreadSpeed } })}
+            className="mt-1"
+            suffix="×"
           />
           <span className="flex justify-between text-sm text-ink-dim">
             <span>Бавно</span>
             <span>Бързо</span>
           </span>
-        </label>
+        </div>
         <label className="mt-3 flex items-center justify-between text-[1rem]">
           <span className="text-ink-dim">Целево време</span>
           <span>

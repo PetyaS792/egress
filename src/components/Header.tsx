@@ -7,7 +7,7 @@ import { Btn } from './ui';
 import egressIcon from '../assets/egress-icon.png';
 import type { AuthUser } from '../auth/api';
 
-export default function Header({ user, onLogout }: { user: AuthUser; onLogout: () => Promise<void> }) {
+export default function Header({ user, onLogout, onLogin }: { user: AuthUser | null; onLogout: () => Promise<void>; onLogin: () => void }) {
   const mode = useProject((s) => s.mode);
   const fileRef = useRef<HTMLInputElement>(null);
   const busy = mode === 'run';
@@ -27,7 +27,7 @@ export default function Header({ user, onLogout }: { user: AuthUser; onLogout: (
   };
   const exportJson = () => {
     const s = useProject.getState();
-    const data = serialize({ grid: s.grid, rooms: s.rooms, backgrounds: s.backgrounds, scenario: s.scenario, targetTime: s.targetTime, exitNames: s.exitNames });
+    const data = serialize({ grid: s.grid, rooms: s.rooms, backgrounds: s.backgrounds, scenario: s.scenario, targetTime: s.targetTime, exitNames: s.exitNames, floorTypes: s.floorTypes, floorInstances: s.floorInstances });
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -65,18 +65,23 @@ export default function Header({ user, onLogout }: { user: AuthUser; onLogout: (
       </a>
       <div className="flex-1" />
       <Btn variant="ghost" onClick={loadDemo} disabled={busy}>Демо сграда</Btn>
-      <Btn variant="ghost" onClick={newProject} disabled={busy}>Нов проект</Btn>
-      <Btn variant="ghost" onClick={exportJson} disabled={busy}>Експорт</Btn>
-      <Btn variant="ghost" onClick={() => fileRef.current?.click()} disabled={busy}>Импорт</Btn>
-      <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
-      <div className="ml-1 hidden items-center gap-2 border-l border-line pl-3 md:flex" title={user.email}>
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-sm font-bold text-accent">{user.name.trim().charAt(0).toLocaleUpperCase()}</span>
-        <span className="flex max-w-36 flex-col">
-          <span className="truncate text-sm font-semibold text-ink">{user.name}</span>
-          <span className="truncate text-xs text-ink-dim">{user.email}</span>
-        </span>
-      </div>
-      <Btn variant="ghost" onClick={signOut} disabled={loggingOut}>{loggingOut ? 'Излизане…' : 'Изход'}</Btn>
+      {user && (
+        <>
+          <Btn variant="ghost" onClick={newProject} disabled={busy}>Нов проект</Btn>
+          <Btn variant="ghost" onClick={exportJson} disabled={busy}>Експорт</Btn>
+          <Btn variant="ghost" onClick={() => fileRef.current?.click()} disabled={busy}>Импорт</Btn>
+          <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+          <div className="ml-1 hidden items-center gap-2 border-l border-line pl-3 md:flex" title={user.email}>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-sm font-bold text-accent">{user.name.trim().charAt(0).toLocaleUpperCase()}</span>
+            <span className="flex max-w-36 flex-col">
+              <span className="truncate text-sm font-semibold text-ink">{user.name}</span>
+              <span className="truncate text-xs text-ink-dim">{user.email}</span>
+            </span>
+          </div>
+          <Btn variant="ghost" onClick={signOut} disabled={loggingOut}>{loggingOut ? 'Излизане…' : 'Изход'}</Btn>
+        </>
+      )}
+      {!user && <Btn variant="primary" onClick={onLogin}>Вход / регистрация</Btn>}
       {logoutError && <span role="alert" className="max-w-40 text-xs text-red-700">{logoutError}</span>}
     </header>
   );

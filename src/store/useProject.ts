@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { GridData, Room, Scenario } from '../sim/types';
 import { createGrid } from '../sim/grid';
-import { MAX_FLOORS, appendFloor, alignFloorWithBelow, cellFloor, floorAlignmentDelta, floorCount, floorOffset, removeFloor as removeFloorFrom, shiftFloor } from '../sim/floors';
+import { MAX_FLOORS, appendFloor, alignFloorWithBelow, captureFloorGeometry, cellFloor, createLegacyFloorTypes, floorAlignmentDelta, floorCount, floorOffset, materializeFloorTypes, removeFloor as removeFloorFrom, shiftFloor, type FloorInstance, type FloorType } from '../sim/floors';
 import type { SimResults } from '../results/metrics';
 import { buildDemoSchool } from '../demo/demoSchool';
 import { DEFAULT_EARTHQUAKE_SCENARIO } from '../sim/earthquake';
@@ -20,6 +20,8 @@ interface Snapshot {
   rooms: Room[];
   scenario: Scenario;
   exitNames: Record<string, string>;
+  floorTypes: FloorType[];
+  floorInstances: FloorInstance[];
 }
 
 function moveExitNames(names: Record<string, string>, floor: number, dx: number, dy: number) {
@@ -55,6 +57,8 @@ export interface ProjectState {
   grid: GridData;
   gridVersion: number;
   rooms: Room[];
+  floorTypes: FloorType[];
+  floorInstances: FloorInstance[];
   /** User-defined exit labels keyed by floor and the exit's first local cell. */
   exitNames: Record<string, string>;
   /** Plan image per floor. */
@@ -62,6 +66,8 @@ export interface ProjectState {
   bgOpacity: number;
   /** Floor shown in 2D and edited with the drawing tools. */
   activeFloor: number;
+  /** Show a clickable 2D thumbnail grid of every floor. */
+  floorOverview: boolean;
   /** Extra metres between floors in the 3D view (0 = stacked). */
   explode: number;
   /** 3D: floors side by side on the ground ('spread') or stacked like a real building ('stack'). */
@@ -91,6 +97,7 @@ export interface ProjectState {
 
   lowWalls: boolean;
   camera: { preset: CameraPreset; n: number };
+  cameraZoom: number;
 
   undoStack: Snapshot[];
   /** Set when the browser autosave could not keep everything. */
@@ -116,19 +123,37 @@ export interface ProjectState {
   removeFloor: (floor: number) => void;
   shiftFloor: (floor: number, dx: number, dy: number) => void;
   alignFloor: (floor: number) => void;
+  createFloorType: (name: string, copyFrom: number) => void;
+  copyFloorType: (typeId: string) => void;
+  renameFloorType: (typeId: string, name: string) => void;
+  deleteFloorType: (typeId: string) => void;
+  updateFloorType: (typeId: string, fromFloor: number) => void;
+  assignFloorType: (typeId: string, floors: number[]) => void;
+  markFloorOverride: (floor: number) => void;
+  restoreFloorOverride: (floor: number) => void;
 }
 
 const loaded = loadLocalResult();
-const initial: ProjectData = loaded.data ?? { ...buildDemoSchool(), backgrounds: [null] };
+const demo = buildDemoSchool();
+const demoMetadata = createLegacyFloorTypes(demo.grid, demo.rooms, [null]);
+const initial: ProjectData = loaded.data ?? {
+  ...demo,
+  backgrounds: [null],
+  floorTypes: demoMetadata.floorTypes,
+  floorInstances: demoMetadata.floorInstances,
+};
 
 export const useProject = create<ProjectState>()((set, get) => ({
   grid: initial.grid,
   gridVersion: 0,
   rooms: initial.rooms,
+  floorTypes: initial.floorTypes ?? [],
+  floorInstances: initial.floorInstances ?? [],
   exitNames: initial.exitNames ?? {},
   backgrounds: initial.backgrounds,
   bgOpacity: 0.6,
   activeFloor: 0,
+  floorOverview: false,
   explode: 0,
   layout: 'spread',
   onlyActiveFloor: false,
@@ -153,15 +178,23 @@ export const useProject = create<ProjectState>()((set, get) => ({
 
   lowWalls: false,
   camera: { preset: 'iso', n: 0 },
+  cameraZoom: 1,
 
   undoStack: [],
   saveWarning: null,
   loadWarning: loaded.problem,
 
   set: (p) => set(p),
-  bumpGrid: () => set((s) => ({ gridVersion: s.gridVersion + 1 })),
+  bumpGrid: () => set((s) => {
+    const floorInstances = s.floorInstances.length
+      ? s.floorInstances.map((item) => item.floor === s.activeFloor
+        ? { ...item, override: true, overrideGeometry: captureFloorGeometry(s.grid, s.rooms, s.activeFloor, s.backgrounds[s.activeFloor] ?? null) }
+        : item)
+      : s.floorInstances;
+    return { floorInstances, gridVersion: s.gridVersion + 1 };
+  }),
   pushUndo: () => {
-    const { grid, rooms, scenario, exitNames, undoStack } = get();
+    const { grid, rooms, scenario, exitNames, undoStack, floorTypes, floorInstances } = get();
     set({
       undoStack: [
         ...undoStack.slice(-30),
@@ -172,6 +205,11 @@ export const useProject = create<ProjectState>()((set, get) => ({
           rooms: rooms.map((r) => ({ ...r })),
           scenario: { ...scenario },
           exitNames: { ...exitNames },
+          floorTypes: floorTypes.map((type) => ({ ...type, geometry: { ...type.geometry, cells: [...type.geometry.cells], roomIds: [...type.geometry.roomIds], stairDir: [...type.geometry.stairDir], rooms: type.geometry.rooms.map((room) => ({ ...room })) } })),
+          floorInstances: floorInstances.map((item) => ({
+            ...item,
+            ...(item.overrideGeometry ? { overrideGeometry: { ...item.overrideGeometry, cells: [...item.overrideGeometry.cells], roomIds: [...item.overrideGeometry.roomIds], stairDir: [...item.overrideGeometry.stairDir], rooms: item.overrideGeometry.rooms.map((room) => ({ ...room })) } } : {}),
+          })),
         },
       ],
     });
@@ -191,6 +229,8 @@ export const useProject = create<ProjectState>()((set, get) => ({
       gridVersion: s.gridVersion + 1,
       results: null,
       prevResults: null,
+      floorTypes: snap.floorTypes,
+      floorInstances: snap.floorInstances,
     }));
   },
   addRoom: () => {
@@ -204,10 +244,22 @@ export const useProject = create<ProjectState>()((set, get) => ({
       reducedMobility: 0,
       color: ROOM_COLORS[(id - 1) % ROOM_COLORS.length],
     };
-    set({ rooms: [...rooms, room], selectedRoom: id });
+    set((s) => ({
+      rooms: [...rooms, room],
+      selectedRoom: id,
+      floorInstances: s.floorInstances.map((instance) => instance.floor === s.activeFloor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(s.grid, [...rooms, room], s.activeFloor, s.backgrounds[s.activeFloor] ?? null) }
+        : instance),
+    }));
     return id;
   },
-  updateRoom: (id, patch) => set((s) => ({ rooms: s.rooms.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
+  updateRoom: (id, patch) => set((s) => {
+    const rooms = s.rooms.map((r) => (r.id === id ? { ...r, ...patch } : r));
+    const floorInstances = s.floorInstances.map((instance) => instance.floor === s.activeFloor
+      ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(s.grid, rooms, s.activeFloor, s.backgrounds[s.activeFloor] ?? null) }
+      : instance);
+    return { rooms, floorInstances };
+  }),
   setExitName: (key, name) =>
     set((s) => {
       const value = name.slice(0, 60);
@@ -218,59 +270,205 @@ export const useProject = create<ProjectState>()((set, get) => ({
     const { grid } = get();
     get().pushUndo();
     for (let i = 0; i < grid.rooms.length; i++) if (grid.rooms[i] === id) grid.rooms[i] = -1;
-    set((s) => ({ rooms: s.rooms.filter((r) => r.id !== id), selectedRoom: null, gridVersion: s.gridVersion + 1 }));
+    set((s) => {
+      const rooms = s.rooms.filter((r) => r.id !== id);
+      const floorInstances = s.floorInstances.map((instance) => instance.floor === s.activeFloor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(s.grid, rooms, s.activeFloor, s.backgrounds[s.activeFloor] ?? null) }
+        : instance);
+      return { rooms, floorInstances, selectedRoom: null, gridVersion: s.gridVersion + 1 };
+    });
   },
   loadProject: (p) =>
-    set((s) => ({
-      grid: p.grid,
-      rooms: p.rooms,
-      exitNames: p.exitNames ?? {},
-      backgrounds: p.backgrounds,
-      activeFloor: 0,
-      scenario: p.scenario ?? s.scenario,
-      targetTime: p.targetTime ?? s.targetTime,
-      gridVersion: s.gridVersion + 1,
-      selectedRoom: null,
-      results: null,
-      prevResults: null,
-      undoStack: [],
-      mode: 'edit',
-    })),
+    set((s) => {
+      const metadata = p.floorTypes && p.floorInstances
+        ? { floorTypes: p.floorTypes, floorInstances: p.floorInstances }
+        : createLegacyFloorTypes(p.grid, p.rooms, p.backgrounds);
+      return {
+        grid: p.grid,
+        rooms: p.rooms,
+        exitNames: p.exitNames ?? {},
+        backgrounds: p.backgrounds,
+        floorTypes: metadata.floorTypes,
+        floorInstances: metadata.floorInstances,
+        activeFloor: 0,
+        floorOverview: false,
+        scenario: p.scenario ?? s.scenario,
+        targetTime: p.targetTime ?? s.targetTime,
+        gridVersion: s.gridVersion + 1,
+        selectedRoom: null,
+        results: null,
+        prevResults: null,
+        undoStack: [],
+        mode: 'edit',
+      };
+    }),
   newProject: (w, h, background = null) =>
+    set((s) => {
+      const grid = createGrid(w, h);
+      const metadata = createLegacyFloorTypes(grid, [], [background]);
+      return {
+        grid,
+        rooms: [],
+        exitNames: {},
+        backgrounds: [background],
+        floorTypes: metadata.floorTypes,
+        floorInstances: metadata.floorInstances,
+        activeFloor: 0,
+        floorOverview: false,
+        scenario: { ...s.scenario, origin: null },
+        gridVersion: s.gridVersion + 1,
+        selectedRoom: null,
+        results: null,
+        prevResults: null,
+        undoStack: [],
+        mode: 'edit',
+        view: '2d',
+        tool: 'room',
+        brushMode: 'rect',
+      };
+    }),
+  setCamera: (preset) => set((s) => ({ camera: { preset, n: s.camera.n + 1 }, cameraZoom: 1 })),
+  createFloorType: (name, copyFrom) =>
+    set((s) => {
+      const floor = Math.min(Math.max(0, copyFrom), floorCount(s.grid) - 1);
+      const id = `type-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        floorTypes: [
+          ...s.floorTypes,
+          { id, name: name.trim().slice(0, 60) || `Тип ${s.floorTypes.length + 1}`, geometry: captureFloorGeometry(s.grid, s.rooms, floor, s.backgrounds[floor] ?? null) },
+        ],
+      };
+    }),
+  copyFloorType: (typeId) =>
+    set((s) => {
+      const source = s.floorTypes.find((type) => type.id === typeId);
+      if (!source) return {};
+      const id = `type-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        floorTypes: [
+          ...s.floorTypes,
+          { id, name: `${source.name} копие`.slice(0, 60), geometry: { ...source.geometry, cells: [...source.geometry.cells], roomIds: [...source.geometry.roomIds], stairDir: [...source.geometry.stairDir], rooms: source.geometry.rooms.map((room) => ({ ...room })) } },
+        ],
+      };
+    }),
+  renameFloorType: (typeId, name) =>
     set((s) => ({
-      grid: createGrid(w, h),
-      rooms: [],
-      exitNames: {},
-      backgrounds: [background],
-      activeFloor: 0,
-      scenario: { ...s.scenario, origin: null },
-      gridVersion: s.gridVersion + 1,
-      selectedRoom: null,
-      results: null,
-      prevResults: null,
-      undoStack: [],
-      mode: 'edit',
-      view: '2d',
-      tool: 'room',
-      brushMode: 'rect',
+      floorTypes: s.floorTypes.map((type) => type.id === typeId ? { ...type, name: name.trim().slice(0, 60) || type.name } : type),
     })),
-  setCamera: (preset) => set((s) => ({ camera: { preset, n: s.camera.n + 1 } })),
+  deleteFloorType: (typeId) =>
+    set((s) => {
+      if (s.floorTypes.length <= 1) return {};
+      const fallback = s.floorTypes.find((type) => type.id !== typeId);
+      if (!fallback) return {};
+      const floorInstances = s.floorInstances.map((instance) =>
+        instance.typeId === typeId ? { ...instance, typeId: fallback.id, override: false, overrideGeometry: undefined } : instance,
+      );
+      const materialized = materializeFloorTypes(s.grid, s.floorTypes.filter((type) => type.id !== typeId), floorInstances, s.rooms);
+      return {
+        floorTypes: s.floorTypes.filter((type) => type.id !== typeId),
+        floorInstances,
+        grid: materialized.grid,
+        rooms: materialized.rooms,
+        gridVersion: s.gridVersion + 1,
+        results: null,
+        prevResults: null,
+      };
+    }),
+  updateFloorType: (typeId, fromFloor) =>
+    set((s) => {
+      const floor = Math.min(Math.max(0, fromFloor), floorCount(s.grid) - 1);
+      const geometry = captureFloorGeometry(s.grid, s.rooms, floor, s.backgrounds[floor] ?? null);
+      const floorTypes = s.floorTypes.map((type) => type.id === typeId ? { ...type, geometry } : type);
+      const floorInstances = s.floorInstances.map((instance) => instance.floor === floor
+        ? { floor, typeId, override: false }
+        : instance);
+      const materialized = materializeFloorTypes(s.grid, floorTypes, floorInstances, s.rooms);
+      return {
+        floorTypes,
+        floorInstances,
+        grid: materialized.grid,
+        rooms: materialized.rooms,
+        gridVersion: s.gridVersion + 1,
+        activeFloor: floor,
+        results: null,
+        prevResults: null,
+      };
+    }),
+  assignFloorType: (typeId, floors) =>
+    set((s) => {
+      const typeExists = s.floorTypes.some((type) => type.id === typeId);
+      if (!typeExists) return {};
+      const selected = new Set(floors.filter((floor) => Number.isInteger(floor) && floor >= 0 && floor < floorCount(s.grid)));
+      const existing = new Map(s.floorInstances.map((instance) => [instance.floor, instance]));
+      const floorInstances = Array.from({ length: floorCount(s.grid) }, (_, floor) => {
+        if (selected.has(floor)) return { floor, typeId, override: false };
+        return existing.get(floor) ?? { floor, typeId: s.floorTypes[0].id, override: false };
+      });
+      const materialized = materializeFloorTypes(s.grid, s.floorTypes, floorInstances, s.rooms);
+      return {
+        floorInstances,
+        grid: materialized.grid,
+        rooms: materialized.rooms,
+        gridVersion: s.gridVersion + 1,
+        results: null,
+        prevResults: null,
+      };
+    }),
+  markFloorOverride: (floor) =>
+    set((s) => ({
+      floorInstances: s.floorInstances.map((instance) => instance.floor === floor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(s.grid, s.rooms, floor, s.backgrounds[floor] ?? null) }
+        : instance),
+    })),
+  restoreFloorOverride: (floor) =>
+    set((s) => {
+      const floorInstances = s.floorInstances.map((instance) => instance.floor === floor
+        ? { floor, typeId: instance.typeId, override: false }
+        : instance);
+      const materialized = materializeFloorTypes(s.grid, s.floorTypes, floorInstances, s.rooms);
+      return {
+        floorInstances,
+        grid: materialized.grid,
+        rooms: materialized.rooms,
+        gridVersion: s.gridVersion + 1,
+        results: null,
+        prevResults: null,
+      };
+    }),
   setBackground: (url) =>
     set((s) => {
       const backgrounds = s.backgrounds.slice();
       backgrounds[s.activeFloor] = url;
-      return { backgrounds };
+      const floorInstances = s.floorInstances.map((instance) => instance.floor === s.activeFloor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(s.grid, s.rooms, s.activeFloor, url) }
+        : instance);
+      return { backgrounds, floorInstances };
     }),
   addFloor: (copyActive) =>
     set((s) => {
       if (floorCount(s.grid) >= MAX_FLOORS) return {};
       const { grid, rooms } = appendFloor(s.grid, s.rooms, copyActive ? s.activeFloor : null);
+      const newFloor = floorCount(grid) - 1;
+      const activeInstance = s.floorInstances.find((instance) => instance.floor === s.activeFloor);
+      const id = `type-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const geometry = captureFloorGeometry(grid, [...s.rooms, ...rooms], newFloor, null);
+      const floorTypes = copyActive && activeInstance
+        ? s.floorTypes
+        : [...s.floorTypes, { id, name: `Тип ${s.floorTypes.length + 1}`, geometry }];
+      const floorInstances = [
+        ...s.floorInstances.map((instance) => ({ ...instance })),
+        copyActive && activeInstance
+          ? { floor: newFloor, typeId: activeInstance.typeId, override: true, overrideGeometry: geometry }
+          : { floor: newFloor, typeId: id, override: false },
+      ];
       // Floors are appended, so every existing cell index (including the hazard origin) stays valid.
       return {
         grid,
         rooms: [...s.rooms, ...rooms],
         backgrounds: [...s.backgrounds, null],
-        activeFloor: floorCount(grid) - 1,
+        floorTypes,
+        floorInstances,
+        activeFloor: newFloor,
         gridVersion: s.gridVersion + 1,
         selectedRoom: null,
         results: null,
@@ -286,12 +484,17 @@ export const useProject = create<ProjectState>()((set, get) => ({
       const origin = s.scenario.origin === null ? null : r.remap(s.scenario.origin);
       let active = s.activeFloor > floor ? s.activeFloor - 1 : s.activeFloor;
       active = Math.min(active, n - 2);
+      const floorInstances = s.floorInstances
+        .filter((instance) => instance.floor !== floor)
+        .map((instance) => instance.floor > floor ? { ...instance, floor: instance.floor - 1 } : { ...instance });
       return {
         grid: r.grid,
         rooms: r.rooms,
+        floorInstances,
         exitNames: removeFloorExitNames(s.exitNames, floor),
         backgrounds: s.backgrounds.filter((_, k) => k !== floor),
         activeFloor: active,
+        floorOverview: n > 2 ? s.floorOverview : false,
         scenario: { ...s.scenario, origin },
         gridVersion: s.gridVersion + 1,
         selectedRoom: null,
@@ -319,6 +522,9 @@ export const useProject = create<ProjectState>()((set, get) => ({
       gridVersion: s.gridVersion + 1,
       results: null,
       prevResults: null,
+      floorInstances: s.floorInstances.map((instance) => instance.floor === floor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(next.grid, next.rooms, floor, s.backgrounds[floor] ?? null) }
+        : instance),
     });
   },
   alignFloor: (floor) => {
@@ -342,33 +548,49 @@ export const useProject = create<ProjectState>()((set, get) => ({
       gridVersion: s.gridVersion + 1,
       results: null,
       prevResults: null,
+      floorInstances: s.floorInstances.map((instance) => instance.floor === floor
+        ? { ...instance, override: true, overrideGeometry: captureFloorGeometry(aligned.grid, aligned.rooms, floor, s.backgrounds[floor] ?? null) }
+        : instance),
     });
   },
 }));
 
 // Autosave to localStorage.
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let projectPersistenceEnabled = true;
+
+export function setProjectPersistenceEnabled(enabled: boolean) {
+  projectPersistenceEnabled = enabled;
+  if (!enabled) clearTimeout(saveTimer);
+}
+
 useProject.subscribe((s, prev) => {
   if (
+    !projectPersistenceEnabled ||
     s.gridVersion !== prev.gridVersion ||
     s.rooms !== prev.rooms ||
     s.exitNames !== prev.exitNames ||
     s.backgrounds !== prev.backgrounds ||
+    s.floorTypes !== prev.floorTypes ||
+    s.floorInstances !== prev.floorInstances ||
     s.scenario !== prev.scenario ||
     s.targetTime !== prev.targetTime
   ) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const st = useProject.getState();
-      const project = { grid: st.grid, rooms: st.rooms, backgrounds: st.backgrounds, scenario: st.scenario, targetTime: st.targetTime, exitNames: st.exitNames };
+      const project = { grid: st.grid, rooms: st.rooms, backgrounds: st.backgrounds, scenario: st.scenario, targetTime: st.targetTime, exitNames: st.exitNames, floorTypes: st.floorTypes, floorInstances: st.floorInstances };
       const isCurrent = () => {
         const current = useProject.getState();
-        return current.gridVersion === st.gridVersion &&
+        return projectPersistenceEnabled &&
+          current.gridVersion === st.gridVersion &&
           current.rooms === st.rooms &&
           current.backgrounds === st.backgrounds &&
           current.scenario === st.scenario &&
           current.targetTime === st.targetTime &&
-          current.exitNames === st.exitNames;
+          current.exitNames === st.exitNames &&
+          current.floorTypes === st.floorTypes &&
+          current.floorInstances === st.floorInstances;
       };
       void saveLocal(project, isCurrent).then((res) => {
         if (res === 'superseded') return;

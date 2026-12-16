@@ -107,7 +107,7 @@ export function BuildingMesh({ g, below = null, floor = 0, multi = false, ground
     ctx.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c);
     t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }, [g, below, version, rooms]);
@@ -127,7 +127,7 @@ export function BuildingMesh({ g, below = null, floor = 0, multi = false, ground
       {/* floor slab */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.005, 0]} receiveShadow onPointerDown={onFloorClick}>
         <planeGeometry args={[W, H]} />
-        <meshStandardMaterial map={floorTex} transparent alphaTest={0.05} />
+        <meshStandardMaterial map={floorTex} alphaTest={0.05} />
       </mesh>
 
       <CellBoxes g={g} cells={lists.walls} place={placeWall} castShadow>

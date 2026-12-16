@@ -16,23 +16,55 @@ export const floorY = (f: number, explode = 0) => f * (WALL_H + explode);
 export type Layout = 'spread' | 'stack';
 /** Free ground between two floors in the spread layout, metres. */
 export const SPREAD_GAP = 6;
-/** Distance between the centres of two neighbouring floors in the spread layout. */
-export const floorPitch = (g: GridData) => g.w * CS + SPREAD_GAP;
+const SINGLE_ROW_SPREAD_LIMIT = 8;
 
-/**
- * World offset [x, y] of floor f. `f` may be fractional (someone is on the stairs): stacked floors
- * interpolate the height, side-by-side floors snap to the nearer one.
- */
-export function floorShift(g: GridData, f: number, explode: number, layout: Layout): [number, number] {
-  const n = floorCount(g);
-  if (layout === 'stack' || n === 1) return [0, floorY(f, explode)];
-  return [(Math.round(f) - (n - 1) / 2) * floorPitch(g), 0];
+export function spreadBounds(g: GridData) {
+  const floors = floorCount(g);
+  const width = g.w * CS;
+  const depth = floorRows(g) * CS;
+  const pitchX = width + SPREAD_GAP;
+  const pitchZ = depth + SPREAD_GAP;
+  const columns = floors <= SINGLE_ROW_SPREAD_LIMIT
+    ? floors
+    : Math.max(1, Math.min(floors, Math.round(Math.sqrt(floors * pitchZ / pitchX))));
+  const rows = Math.ceil(floors / columns);
+  return {
+    columns,
+    rows,
+    width: width + (columns - 1) * pitchX,
+    depth: depth + (rows - 1) * pitchZ,
+    pitchX,
+    pitchZ,
+  };
 }
 
-/** Widest horizontal extent of everything drawn - what the camera and the light have to cover. */
+/**
+ * World offset [x, y, z] of floor f. `f` may be fractional (someone is on the stairs): stacked floors
+ * interpolate the height, while spread floors snap to the nearer grid cell.
+ */
+export function floorShift(g: GridData, f: number, explode: number, layout: Layout): [number, number, number] {
+  const n = floorCount(g);
+  if (layout === 'stack' || n === 1) return [0, floorY(f, explode), 0];
+  const { columns, rows, pitchX, pitchZ } = spreadBounds(g);
+  const floor = Math.round(f);
+  const row = Math.floor(floor / columns);
+  const rowLength = Math.min(columns, n - row * columns);
+  const column = floor - row * columns;
+  return [
+    (column - (rowLength - 1) / 2) * pitchX,
+    0,
+    (row - (rows - 1) / 2) * pitchZ,
+  ];
+}
+
+/** Bounding diagonal of the spread layout, used to frame the scene and size the camera/light range. */
 export function viewSpan(g: GridData, layout: Layout): number {
   const n = floorCount(g);
-  return layout === 'spread' && n > 1 ? n * floorPitch(g) : Math.max(g.w, floorRows(g)) * CS;
+  if (layout === 'spread' && n > 1) {
+    const bounds = spreadBounds(g);
+    return Math.hypot(bounds.width, bounds.depth);
+  }
+  return Math.max(g.w, floorRows(g)) * CS;
 }
 
 /**
